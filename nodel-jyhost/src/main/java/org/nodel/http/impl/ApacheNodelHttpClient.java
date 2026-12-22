@@ -16,11 +16,13 @@ import javax.net.ssl.SSLContext;
 import javax.net.ssl.X509TrustManager;
 
 import org.apache.http.Header;
+import org.apache.http.HeaderElement;
 import org.apache.http.HttpEntity;
 import org.apache.http.HttpEntityEnclosingRequest;
 import org.apache.http.HttpHost;
 import org.apache.http.HttpRequest;
 import org.apache.http.HttpResponse;
+import org.apache.http.NameValuePair;
 import org.apache.http.ProtocolException;
 import org.apache.http.StatusLine;
 import org.apache.http.auth.AuthScope;
@@ -283,30 +285,13 @@ public class ApacheNodelHttpClient extends NodelHTTPClient {
             // safely get the content encoding
             HttpEntity entity = httpResponse.getEntity();
             if (entity != null) {
-                Header contentEncodingHeader = entity.getContentEncoding();
-                String contentEncoding = null;
-                if (contentEncodingHeader != null)
-                    contentEncoding = contentEncodingHeader.getValue();
-
-                // only if no specific encoding specified, fallback to UTF-8 for json and xml
-                if (contentEncoding == null) {
-                    Header recvContentTypeHeader = entity.getContentType();
-                    if (recvContentTypeHeader != null) {
-                        String recvContentType = recvContentTypeHeader.getValue() != null ? recvContentTypeHeader.getValue().toLowerCase() : ""; // as safe lower-case
-
-                        if (recvContentType.contains("json") || recvContentType.contains("xml"))
-                            contentEncoding = "utf-8";
-                    }
-                }
+                String encodingToUse = resolveCharset(entity);
 
                 inputStream = entity.getContent();
 
                 // inject a counter so bytes can be counted, not characters
                 SafeCounter byteCounter = new SafeCounter();
                 cis = new CountableInputStream(inputStream, SharableMeasurementProvider.Null.INSTANCE, byteCounter);
-
-                // try using the given encoding or a straight 8-bit widening (for convenience ISO-8859-1 does that trick)
-                String encodingToUse = Strings.isBlank(contentEncoding) ? "ISO-8859-1" : contentEncoding;
 
                 InputStreamReader isr = new InputStreamReader(cis, encodingToUse); // unknown encoding will raise an exception
                 content = Stream.readFully(isr);
@@ -337,6 +322,28 @@ public class ApacheNodelHttpClient extends NodelHTTPClient {
             if (executed)
                 s_activeConnections.decrementAndGet();
         }
+    }
+
+    /**
+     * Resolves the character encoding for an HTTP response entity.
+     * Prefers an explicit {@code charset} parameter on {@code Content-Type}, then any
+     * {@code Content-Encoding} header value, and otherwise defaults to {@code UTF-8}.
+     */
+    static String resolveCharset(HttpEntity entity) {
+        Header contentTypeHeader = entity.getContentType();
+        if (contentTypeHeader != null) {
+            for (HeaderElement element : contentTypeHeader.getElements()) {
+                NameValuePair param = element.getParameterByName("charset");
+                if (param != null && !Strings.isBlank(param.getValue()))
+                    return param.getValue().trim();
+            }
+        }
+
+        Header contentEncodingHeader = entity.getContentEncoding();
+        if (contentEncodingHeader != null && !Strings.isBlank(contentEncodingHeader.getValue()))
+            return contentEncodingHeader.getValue().trim();
+
+        return "UTF-8";
     }
 
     /**
