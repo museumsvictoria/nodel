@@ -56,7 +56,7 @@
     "lodash": "^4.18.1",
     "markdown-it": "^14.3.3",
     "mkdirp": "^1.0.4",
-    "postcss": "^7.0.39",
+    "postcss": "^8.5.23",
     "time-grunt": "^1.4.0",
     "tslib": "^2.3.1",
     "uglify-js": "^3.14.2",
