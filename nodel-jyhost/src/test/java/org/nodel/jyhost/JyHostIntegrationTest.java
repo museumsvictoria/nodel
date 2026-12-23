@@ -19,7 +19,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.attribute.FileTime;
+import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Comparator;
+import java.util.List;
 import java.util.concurrent.TimeUnit;
 
 import static org.junit.jupiter.api.Assertions.fail;
@@ -135,6 +138,34 @@ public class JyHostIntegrationTest {
         }
     }
 
+    /**
+     * Jython discards the compiled standard library if its JAR timestamps, which carry no time zone, look older than
+     * the compiled files do. East of the UK that meant every node compiled the library from source on every start.
+     */
+    @Test
+    public void standardLibraryLoadsPrecompiledInAnyTimeZone() throws Exception {
+        Path root = Files.createTempDirectory("nodel-jyhost-it-");
+        Path nodesRoot = root.resolve("nodes");
+        Path nodeRoot = nodesRoot.resolve("Importer");
+        Files.createDirectories(nodeRoot);
+        writeFile(nodeRoot.resolve("script.py"),
+                "import threading\n" +
+                "console.info('Loaded from %s' % threading.__file__.split('/')[-1])\n");
+
+        Process process = startHost(root, nodesRoot, "-Duser.timezone=Australia/Melbourne");
+        StringBuilder output = new StringBuilder();
+        Thread gobbler = startGobbler(process.getInputStream(), output);
+
+        try {
+            int port = waitForPort(root.resolve(".lastHTTPPort"), process, output, 30000);
+            waitForContains("http://127.0.0.1:" + port + "/REST/nodes/Importer/console?from=0&max=200",
+                    "Loaded from threading$py.class", process, output, 30000);
+        } finally {
+            stopHost(process, gobbler);
+            deleteTree(root);
+        }
+    }
+
     private static String displayScript(int tcpPort, int udpPort) {
         return "queue = request_queue()\n" +
                 "\n" +
@@ -241,18 +272,21 @@ public class JyHostIntegrationTest {
                 suffix;
     }
 
-    private static Process startHost(Path root, Path nodesRoot) throws IOException {
+    private static Process startHost(Path root, Path nodesRoot, String... jvmArgs) throws IOException {
         String javaExec = resolveJavaExecutable();
         String classpath = System.getProperty("java.class.path");
 
-        ProcessBuilder builder = new ProcessBuilder(
-                javaExec,
+        List<String> command = new ArrayList<>();
+        command.add(javaExec);
+        command.addAll(Arrays.asList(jvmArgs));
+        command.addAll(Arrays.asList(
                 "-cp", classpath,
                 "org.nodel.jyhost.Launch",
                 "-p", "0",
                 "-r", nodesRoot.toString(),
-                "--disableAdvertisements"
-        );
+                "--disableAdvertisements"));
+
+        ProcessBuilder builder = new ProcessBuilder(command);
         builder.directory(root.toFile());
         builder.redirectErrorStream(true);
         return builder.start();
