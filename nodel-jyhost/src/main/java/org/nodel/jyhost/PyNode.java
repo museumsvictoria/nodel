@@ -67,6 +67,7 @@ import org.nodel.threading.CallbackQueue;
 import org.nodel.threading.TimerTask;
 import org.nodel.toolkit.Console;
 import org.nodel.toolkit.ManagedToolkit;
+import org.python.core.BytecodeLoader;
 import org.python.core.CompileMode;
 import org.python.core.CompilerFlags;
 import org.python.core.Py;
@@ -78,6 +79,7 @@ import org.python.core.PyFunction;
 import org.python.core.PyObject;
 import org.python.core.PySystemState;
 import org.python.core.PyUnicode;
+import org.python.core.imp;
 import org.python.util.PythonInterpreter;
 
 /**
@@ -620,6 +622,8 @@ public class PyNode extends BaseDynamicNode {
                 
                 trackFunction("(toolkit injection)");
 
+                imp.createFromCode("nodetoolkit", Toolkit.CODE, new File(_metaRoot, "nodetoolkit.py").getPath());
+
                 // use this import to provide a toolkit directly into the script
                 _python.exec("from nodetoolkit import *");
 
@@ -846,6 +850,22 @@ public class PyNode extends BaseDynamicNode {
     }
 
     /**
+     * The toolkit's compiled code, shared by all nodes.
+     * (lazy, thread-safe)
+     */
+    private static class Toolkit {
+
+        /**
+         * (relative to any node's root, so that stack traces can show the line of code)
+         */
+        private static final String PATH = ".nodel/nodetoolkit.py";
+
+        static final PyCode CODE = BytecodeLoader.makeCode("nodetoolkit$py",
+                imp.compileSource("nodetoolkit", PyNode.class.getResourceAsStream("nodetoolkit.py"), PATH), PATH);
+
+    }
+
+    /**
      * Injects the toolkit.
      * (assumes locked)
      * 
@@ -905,6 +925,7 @@ public class PyNode extends BaseDynamicNode {
     }
 
     private void configurePythonState(PySystemState systemState) {
+        SharedLibraryImporter.install(systemState);
         systemState.setCurrentWorkingDir(_root.getAbsolutePath());
         ensureSysPath(systemState, _root.getAbsolutePath());
         ensureSysPath(systemState, _metaRoot.getAbsolutePath());

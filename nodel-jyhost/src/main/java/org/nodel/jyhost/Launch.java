@@ -529,7 +529,7 @@ public class Launch {
         // compares time stamps that carry no time zone, so east of the UK every node would discard the precompiled
         // library and compile it from source. Nodes starting together would also each keep a copy of the JAR directory.
         String path = props.getProperty("python.path", "");
-        props.setProperty("python.path", (path.isEmpty() ? "" : path + File.pathSeparator) + "__pyclasspath__/Lib");
+        props.setProperty("python.path", (path.isEmpty() ? "" : path + File.pathSeparator) + SharedLibraryImporter.LIBRARY_PATH);
 
         PythonInterpreter.initialize(props, null, s_processArgs);
         
