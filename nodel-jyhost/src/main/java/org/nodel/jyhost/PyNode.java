@@ -8,6 +8,7 @@ package org.nodel.jyhost;
 
 import java.io.File;
 import java.io.FileFilter;
+import java.io.FileInputStream;
 import java.io.FileNotFoundException;
 import java.io.IOException;
 import java.io.InputStream;
@@ -66,8 +67,11 @@ import org.nodel.threading.CallbackQueue;
 import org.nodel.threading.TimerTask;
 import org.nodel.toolkit.Console;
 import org.nodel.toolkit.ManagedToolkit;
+import org.python.core.CompileMode;
+import org.python.core.CompilerFlags;
 import org.python.core.Py;
 import org.python.core.PyBaseCode;
+import org.python.core.PyCode;
 import org.python.core.PyDictionary;
 import org.python.core.PyException;
 import org.python.core.PyFunction;
@@ -655,6 +659,9 @@ public class PyNode extends BaseDynamicNode {
                 if (!pythonFile.exists())
                     throw new FileNotFoundException(filename + " is listed as a dependency but missing");
                 
+                // compiling runs none of the node's code, so nodes can do it concurrently before waiting their turn
+                PyCode code = compile(pythonFile);
+                
                 lock = null;
                 try {
                     lock = getAReentrantLock();
@@ -662,7 +669,7 @@ public class PyNode extends BaseDynamicNode {
                     trackFunction("(" + filename + " loading)");
                     
                     // execute the script file
-                    _python.execfile(pythonFile.getAbsolutePath());
+                    _python.exec(code);
                     
                     dependenciesUsed.add(filename);
                     
@@ -827,6 +834,15 @@ public class PyNode extends BaseDynamicNode {
         } finally {
             _config = config;
         }        
+    }
+
+    /**
+     * Compiles a script the same way 'execfile' does.
+     */
+    private PyCode compile(File file) throws IOException {
+        try (InputStream stream = new FileInputStream(file)) {
+            return Py.compile_flags(stream, file.getAbsolutePath(), CompileMode.exec, new CompilerFlags());
+        }
     }
 
     /**
