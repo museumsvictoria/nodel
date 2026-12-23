@@ -521,6 +521,12 @@ public class Launch {
         props.putIfAbsent("python.import.site", "false"); // skips 'site-packages' scanning (faster startup); libraries alongside scripts still resolve
         props.putIfAbsent("python.console.encoding", "UTF-8");
 
+        // Load the standard library as class path resources instead of by way of its JAR file. For a JAR file, Jython
+        // compares time stamps that carry no time zone, so east of the UK every node would discard the precompiled
+        // library and compile it from source. Nodes starting together would also each keep a copy of the JAR directory.
+        String path = props.getProperty("python.path", "");
+        props.setProperty("python.path", (path.isEmpty() ? "" : path + File.pathSeparator) + "__pyclasspath__/Lib");
+
         PythonInterpreter.initialize(props, null, s_processArgs);
         
         // JSONObject.NULL
