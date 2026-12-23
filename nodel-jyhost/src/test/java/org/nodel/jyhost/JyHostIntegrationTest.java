@@ -25,6 +25,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 
 public class JyHostIntegrationTest {
@@ -163,6 +164,53 @@ public class JyHostIntegrationTest {
         } finally {
             stopHost(process, gobbler);
             deleteTree(root);
+        }
+    }
+
+    /**
+     * Compiled scripts are kept between starts, which must never bring back an old script or fail because of a bad file.
+     */
+    @Test
+    public void restartRunsTheCurrentScript() throws Exception {
+        Path root = Files.createTempDirectory("nodel-jyhost-it-");
+        Path nodesRoot = root.resolve("nodes");
+        Path script = nodesRoot.resolve("Cached").resolve("script.py");
+        Path compiled = nodesRoot.resolve("Cached").resolve(".nodel").resolve("script.py.compiled");
+        Files.createDirectories(script.getParent());
+
+        try {
+            writeFile(script, "console.info('version %s' % 1)\n");
+            assertNodeLogs(root, nodesRoot, "Cached", "version 1");
+            assertTrue(Files.exists(compiled), "The compiled script should have been kept");
+
+            // unchanged
+            assertNodeLogs(root, nodesRoot, "Cached", "version 1");
+
+            // changed while the host wasn't running
+            writeFile(script, "console.info('version %s' % 2)\n");
+            assertNodeLogs(root, nodesRoot, "Cached", "version 2");
+
+            // damaged, e.g. by a power failure
+            byte[] content = Files.readAllBytes(compiled);
+            Files.write(compiled, Arrays.copyOf(content, content.length / 2));
+            assertNodeLogs(root, nodesRoot, "Cached", "version 2");
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    private static void assertNodeLogs(Path root, Path nodesRoot, String node, String expected) throws Exception {
+        Files.deleteIfExists(root.resolve(".lastHTTPPort"));
+        Process process = startHost(root, nodesRoot);
+        StringBuilder output = new StringBuilder();
+        Thread gobbler = startGobbler(process.getInputStream(), output);
+
+        try {
+            int port = waitForPort(root.resolve(".lastHTTPPort"), process, output, 30000);
+            waitForContains("http://127.0.0.1:" + port + "/REST/nodes/" + node + "/console?from=0&max=200",
+                    expected, process, output, 30000);
+        } finally {
+            stopHost(process, gobbler);
         }
     }
 
