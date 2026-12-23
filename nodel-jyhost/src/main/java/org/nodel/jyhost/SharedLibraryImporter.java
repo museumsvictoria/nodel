@@ -46,10 +46,20 @@ public class SharedLibraryImporter extends PyObject {
     private final PyObject _loader = ClasspathPyImporter.TYPE.__call__(new PyString(LIBRARY_PATH));
 
     /**
-     * Makes this the importer for the library. Goes directly into the cache because creating an interpreter can already
-     * have put Jython's own importer there.
+     * Makes this the importer for the library, in place of Jython's importer for the JAR file. That one compares time
+     * stamps that carry no time zone, so east of the UK it would discard the precompiled library and compile it from
+     * source. It would also read, and keep, the directory of the whole JAR.
+     *
+     * (goes directly into the cache because creating an interpreter can already have put an importer there)
      */
     static void install(PySystemState systemState) {
+        PyList path = systemState.path;
+        for (int i = 0; i < path.size(); i++) {
+            // (entries are encoded, so only match once decoded if the JAR's folder has an accented name, for example)
+            if (Py.fileSystemDecode(path.pyget(i)).equals(Py.getJarFileName() + "/Lib"))
+                path.pyset(i, new PyString(LIBRARY_PATH));
+        }
+
         systemState.path_importer_cache.__setitem__(new PyString(LIBRARY_PATH), new SharedLibraryImporter());
     }
 

@@ -13,7 +13,6 @@ import java.io.PrintWriter;
 import java.io.RandomAccessFile;
 import java.net.BindException;
 import java.net.ServerSocket;
-import java.net.URI;
 import java.nio.channels.FileLock;
 import java.util.Properties;
 
@@ -39,7 +38,6 @@ import org.python.core.PyDictionary;
 import org.python.core.PyList;
 import org.python.core.PyNone;
 import org.python.core.PyObject;
-import org.python.core.PySystemState;
 import org.python.core.adapter.PyObjectAdapter;
 import org.python.util.PythonInterpreter;
 import org.slf4j.Logger;
@@ -527,21 +525,8 @@ public class Launch {
         props.putIfAbsent("python.import.site", "false"); // skips 'site-packages' scanning (faster startup); libraries alongside scripts still resolve
         props.putIfAbsent("python.console.encoding", "UTF-8");
 
-        // Load the standard library as class path resources instead of by way of its JAR file. For a JAR file, Jython
-        // compares time stamps that carry no time zone, so east of the UK every node would discard the precompiled
-        // library and compile it from source. Nodes starting together would also each keep a copy of the JAR directory.
-        //
-        // As ever, an operator's own path and then a 'Lib' folder beside the JAR come first, so can replace modules.
-        File jar = new File(URI.create(PySystemState.class.getProtectionDomain().getCodeSource().getLocation().toString()));
-        File library = new File(props.getProperty("python.home", jar.getParent()), "Lib");
-        String path = SharedLibraryImporter.LIBRARY_PATH;
-        if (library.isDirectory())
-            path = library.getPath() + File.pathSeparator + path;
-        if (!props.getProperty("python.path", "").isEmpty())
-            path = props.getProperty("python.path") + File.pathSeparator + path;
-        props.setProperty("python.path", path);
-
         PythonInterpreter.initialize(props, null, s_processArgs);
+        SharedLibraryImporter.install(Py.defaultSystemState); // (used by any thread that hasn't been given a node's)
         Python25Compatibility.install();
         
         // JSONObject.NULL

@@ -142,6 +142,7 @@ public class JyHostIntegrationTest {
     /**
      * Jython discards the compiled standard library if its JAR timestamps, which carry no time zone, look older than
      * the compiled files do. East of the UK that meant every node compiled the library from source on every start.
+     * Reading the library from its JAR also keeps a listing of the whole JAR in memory.
      */
     @Test
     public void standardLibraryLoadsPrecompiledInAnyTimeZone() throws Exception {
@@ -150,8 +151,9 @@ public class JyHostIntegrationTest {
         Path nodeRoot = nodesRoot.resolve("Importer");
         Files.createDirectories(nodeRoot);
         writeFile(nodeRoot.resolve("script.py"),
-                "import threading\n" +
-                "console.info('Loaded from %s' % threading.__file__.split('/')[-1])\n");
+                "import threading, zipimport\n" +
+                "console.info('Loaded from %s, JAR listings kept: %d' % (\n" +
+                "    threading.__file__.split('/')[-1], len(zipimport._zip_directory_cache)))\n");
 
         Process process = startHost(root, nodesRoot, "-Duser.timezone=Australia/Melbourne");
         StringBuilder output = new StringBuilder();
@@ -160,7 +162,7 @@ public class JyHostIntegrationTest {
         try {
             int port = waitForPort(root.resolve(".lastHTTPPort"), process, output, 30000);
             waitForContains("http://127.0.0.1:" + port + "/REST/nodes/Importer/console?from=0&max=200",
-                    "Loaded from threading$py.class", process, output, 30000);
+                    "Loaded from threading$py.class, JAR listings kept: 0", process, output, 30000);
         } finally {
             stopHost(process, gobbler);
             deleteTree(root);
