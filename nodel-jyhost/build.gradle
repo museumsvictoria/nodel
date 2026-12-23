@@ -84,7 +84,7 @@ dependencies {
     discoveryFixture testFixtures(project(':nodel-framework'))
     implementation 'commons-daemon:commons-daemon:1.6.0'
     implementation 'org.slf4j:slf4j-api:1.7.10'
-    implementation 'org.python:jython-standalone:2.5.4-rc1'
+    implementation 'org.python:jython-standalone:2.7.4'
 
     // for the Nodel HTTP client:
     implementation group: 'org.apache.httpcomponents', name: 'httpclient', version: '4.5.14'

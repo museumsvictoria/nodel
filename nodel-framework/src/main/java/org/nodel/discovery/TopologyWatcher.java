@@ -192,10 +192,30 @@ public class TopologyWatcher {
     }
     
     /**
-     * Enumerates the interfaces and performs the actual before/after checks.
-     * (involves blocking I/O)
+     * Checks the interfaces now instead of waiting for the first poll. If none are up yet, e.g. during system boot, this
+     * does nothing and leaves it to the regular polling.
+     * (non-blocking)
      */
-    private void monitorInterfaces() {
+    public void checkNow() {
+        _threadPool.execute(new Runnable() {
+
+            @Override
+            public void run() {
+                Set<InetAddress> activeSet = new HashSet<>(4);
+                listValidInterfaces(activeSet, Nodel.getInterfacesToUse());
+
+                if (activeSet.size() > 0)
+                    tryMonitorInterfaces();
+            }
+
+        });
+    }
+
+    /**
+     * Enumerates the interfaces and performs the actual before/after checks.
+     * (involves blocking I/O; synchronized because 'checkNow' can overlap with the timer)
+     */
+    private synchronized void monitorInterfaces() {
         Set<InetAddress> activeSet = new HashSet<>(4);
 
         // either bind to all interfaces or opt-in via config options

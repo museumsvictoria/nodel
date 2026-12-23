@@ -66,14 +66,17 @@ import org.nodel.threading.CallbackQueue;
 import org.nodel.threading.TimerTask;
 import org.nodel.toolkit.Console;
 import org.nodel.toolkit.ManagedToolkit;
+import org.python.core.BytecodeLoader;
 import org.python.core.Py;
 import org.python.core.PyBaseCode;
+import org.python.core.PyCode;
 import org.python.core.PyDictionary;
 import org.python.core.PyException;
 import org.python.core.PyFunction;
 import org.python.core.PyObject;
-import org.python.core.PyString;
 import org.python.core.PySystemState;
+import org.python.core.PyUnicode;
+import org.python.core.imp;
 import org.python.util.PythonInterpreter;
 
 /**
@@ -543,14 +546,11 @@ public class PyNode extends BaseDynamicNode {
         
         _logger.info("Initialising new Python interpreter...");
         
+        // Seed the current thread before creating the thread-local interpreter. Some dynamically
+        // discovered nodes otherwise fail to initialise under Jython 2.7; injectToolkit reapplies
+        // the same configuration to the interpreter's effective state after creation.
         PySystemState pySystemState = new PySystemState();
-
-        // set the current working directory
-        pySystemState.setCurrentWorkingDir(_root.getAbsolutePath());
-        
-        // append the Node's root directory to the path
-        pySystemState.path.append(new PyString(_root.getAbsolutePath()));
-        pySystemState.path.append(new PyString(_metaRoot.getAbsolutePath()));
+        configurePythonState(pySystemState);
         Py.setSystemState(pySystemState);
         
         _globals = new PyDictionary();
@@ -562,8 +562,10 @@ public class PyNode extends BaseDynamicNode {
             
             trackFunction("(instance creation)");
 
-            // _python = new PythonInterpreter(globals, pySystemState);
             _python = PythonInterpreter.threadLocalStateInterpreter(_globals);
+
+            // as in Jython 2.5, so that a script's "if __name__ == '__main__'" block still doesn't run
+            _globals.__delitem__("__name__");
 
         } finally {
             untrackFunction("(instance creation)");
@@ -619,10 +621,12 @@ public class PyNode extends BaseDynamicNode {
                 lock = getAReentrantLock();
                 
                 trackFunction("(toolkit injection)");
-                
+
+                imp.createFromCode("nodetoolkit", Toolkit.CODE, new File(_metaRoot, "nodetoolkit.py").getPath());
+
                 // use this import to provide a toolkit directly into the script
                 _python.exec("from nodetoolkit import *");
-                
+
             } finally {
                 untrackFunction("(toolkit injection)");
                 
@@ -659,6 +663,9 @@ public class PyNode extends BaseDynamicNode {
                 if (!pythonFile.exists())
                     throw new FileNotFoundException(filename + " is listed as a dependency but missing");
                 
+                // compiling runs none of the node's code, so nodes can do it concurrently before waiting their turn
+                PyCode code = CompiledScript.load(pythonFile, _metaRoot);
+                
                 lock = null;
                 try {
                     lock = getAReentrantLock();
@@ -666,7 +673,7 @@ public class PyNode extends BaseDynamicNode {
                     trackFunction("(" + filename + " loading)");
                     
                     // execute the script file
-                    _python.execfile(pythonFile.getAbsolutePath());
+                    _python.exec(code);
                     
                     dependenciesUsed.add(filename);
                     
@@ -736,28 +743,31 @@ public class PyNode extends BaseDynamicNode {
                     List<String> commentary = new ArrayList<>(3);
 
                     trackFunction("mains");
-                    
+
                     // handle @before_main functions (if present)
-                    PyFunction processBeforeMainFunctions = (PyFunction) _globals.get(Py.java2py("processBeforeMainFunctions"));
-                    long beforeFnCount = processBeforeMainFunctions.__call__().asLong();
-                    
-                    if (beforeFnCount > 0)
-                        commentary.add("'@before_main' function" + (beforeFnCount == 1 ? "" : "s"));
-                    
-                    // call 'main' if it exists
-                    PyFunction mainFunction = (PyFunction) _python.get("main");
-                    if (mainFunction != null) {
+                    PyObject processBeforeMainFunctions = _globals.get(Py.java2py("processBeforeMainFunctions"));
+                    if (processBeforeMainFunctions instanceof PyFunction) {
+                        long beforeFnCount = processBeforeMainFunctions.__call__().asLong();
+
+                        if (beforeFnCount > 0)
+                            commentary.add("'@before_main' function" + (beforeFnCount == 1 ? "" : "s"));
+                    }
+
+                    // handle main function (if present)
+                    PyObject mainFunction = _python.get("main");
+                    if (mainFunction instanceof PyFunction) {
                         mainFunction.__call__();
 
                         commentary.add("'main'");
                     }
-                    
+
                     // handle @after_main functions (if present)
-                    PyFunction processAfterMainFunctions = (PyFunction) _globals.get(Py.java2py("processAfterMainFunctions"));
-                    long afterFnCount = processAfterMainFunctions.__call__().asLong();
-                    if (afterFnCount > 0)
-                        commentary.add("'@after_main' function" + (afterFnCount == 1 ? "" : "s"));
-                    
+                    PyObject processAfterMainFunctions = _globals.get(Py.java2py("processAfterMainFunctions"));
+                    if (processAfterMainFunctions instanceof PyFunction) {
+                        long afterFnCount = processAfterMainFunctions.__call__().asLong();
+                        if (afterFnCount > 0)
+                            commentary.add("'@after_main' function" + (afterFnCount == 1 ? "" : "s"));
+                    }
 
                     // nothing went wrong, kick off toolkit
                     _toolkit.enable();
@@ -831,6 +841,22 @@ public class PyNode extends BaseDynamicNode {
     }
 
     /**
+     * The toolkit's compiled code, shared by all nodes.
+     * (lazy, thread-safe)
+     */
+    private static class Toolkit {
+
+        /**
+         * (relative to any node's root, so that stack traces can show the line of code)
+         */
+        private static final String PATH = ".nodel/nodetoolkit.py";
+
+        static final PyCode CODE = BytecodeLoader.makeCode("nodetoolkit$py",
+                imp.compileSource("nodetoolkit", PyNode.class.getResourceAsStream("nodetoolkit.py"), PATH), PATH);
+
+    }
+
+    /**
      * Injects the toolkit.
      * (assumes locked)
      * 
@@ -839,7 +865,12 @@ public class PyNode extends BaseDynamicNode {
     private void injectToolkit() throws IOException {
         // toolkit and callback queue are cleaned up by 'cleanupInterpreter'
 
+        // Reapply the shared state configuration to the thread-local interpreter's effective
+        // system state, which is only reliably available after interpreter creation.
         _pySystemState = Py.getSystemState();
+        configurePythonState(_pySystemState);
+        Python25Compatibility.apply(_pySystemState);
+
         _callbackQueue = new CallbackQueue();
         _toolkit = new ManagedToolkit(this)
             .setExceptionHandler(_exceptionHandler)
@@ -883,8 +914,20 @@ public class PyNode extends BaseDynamicNode {
         
         // inject into 'sys'
         _pySystemState.__setattr__("nodetoolkit", Py.java2py(_toolkit));
-        
-        
+    }
+
+    private void configurePythonState(PySystemState systemState) {
+        SharedLibraryImporter.install(systemState);
+        systemState.setCurrentWorkingDir(_root.getAbsolutePath());
+        ensureSysPath(systemState, _root.getAbsolutePath());
+        ensureSysPath(systemState, _metaRoot.getAbsolutePath());
+    }
+
+    private void ensureSysPath(PySystemState systemState, String path) {
+        PyUnicode pathString = new PyUnicode(path);
+        if (!systemState.path.contains(pathString)) {
+            systemState.path.append(pathString);
+        }
     }
 
     /**
@@ -911,13 +954,15 @@ public class PyNode extends BaseDynamicNode {
                 _python.setOut(_outReader);
                 _python.setErr(_errReader);
 
-                PyFunction processCleanupFunctions = (PyFunction) _globals.get(Py.java2py("processCleanupFunctions"));
-                long cleanupFnCount = processCleanupFunctions.__call__().asLong();
+                PyObject processCleanupFunctions = _globals.get(Py.java2py("processCleanupFunctions"));
+                if (processCleanupFunctions instanceof PyFunction) {
+                    long cleanupFnCount = processCleanupFunctions.__call__().asLong();
 
-                if (cleanupFnCount > 0) {
-                    message = "('@at_cleanup' function" + (cleanupFnCount == 1 ? "" : "s") + " completed.)";
-                    _logger.info(message);
-                    _outReader.inject(message);
+                    if (cleanupFnCount > 0) {
+                        message = "('@at_cleanup' function" + (cleanupFnCount == 1 ? "" : "s") + " completed.)";
+                        _logger.info(message);
+                        _outReader.inject(message);
+                    }
                 }
             } catch (Exception exc) {
                 // upstream exception handling should mean we never get here, but just in case
@@ -971,7 +1016,11 @@ public class PyNode extends BaseDynamicNode {
 
         // deals with the parameters
         bindParams(bindings.params);
-    } // (method)    
+    } // (method)
+
+    private static PyBaseCode resolveFunctionCode(PyFunction pyFunction) {
+        return (PyBaseCode) pyFunction.__code__;
+    }
 
     /**
      * (assumes locked)
@@ -1067,9 +1116,9 @@ public class PyNode extends BaseDynamicNode {
                 
                 throw new IllegalStateException("Action call failure (internal server error) - '" + functionName + "'");
             }
-            
+
             PyFunction pyFunction = (PyFunction) pyObject;
-            PyBaseCode code = (PyBaseCode) pyFunction.func_code;
+            PyBaseCode code = resolveFunctionCode(pyFunction);
 
             // only support either 0 or 1 args
             PyObject pyResult;
@@ -1337,7 +1386,7 @@ public class PyNode extends BaseDynamicNode {
             }
 
             PyFunction pyFunction = (PyFunction) pyObject;
-            PyBaseCode code = (PyBaseCode) pyFunction.func_code;
+            PyBaseCode code = resolveFunctionCode(pyFunction);
 
             // only support either 0 or 1 args
             if (code.co_argcount == 0)

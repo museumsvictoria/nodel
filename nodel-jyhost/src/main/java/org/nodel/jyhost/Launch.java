@@ -14,12 +14,14 @@ import java.io.RandomAccessFile;
 import java.net.BindException;
 import java.net.ServerSocket;
 import java.nio.channels.FileLock;
+import java.util.Properties;
 
 import org.joda.time.DateTime;
 import org.nodel.StartupException;
 import org.nodel.Threads;
 import org.nodel.Version;
 import org.nodel.core.Nodel;
+import org.nodel.discovery.TopologyWatcher;
 import org.nodel.host.BootstrapConfig;
 import org.nodel.io.Files;
 import org.nodel.io.Packages;
@@ -394,6 +396,9 @@ public class Launch {
         
         if (firstTime)
             firstTimePrep();
+
+        // nodes start once the network interfaces are known, so don't wait for the first poll
+        TopologyWatcher.shared().checkNow();
     } // (method)
 
     /**
@@ -513,7 +518,16 @@ public class Launch {
      * Needs to be called once before using any interpreters.
      */
     private static void initialisePython() {
-        PythonInterpreter.initialize(System.getProperties(), null, s_processArgs);
+        Properties props = new Properties();
+        props.putAll(System.getProperties());
+
+        // defaults only; a '-D' System property provided by the operator wins
+        props.putIfAbsent("python.import.site", "false"); // skips 'site-packages' scanning (faster startup); libraries alongside scripts still resolve
+        props.putIfAbsent("python.console.encoding", "UTF-8");
+
+        PythonInterpreter.initialize(props, null, s_processArgs);
+        SharedLibraryImporter.install(Py.defaultSystemState); // (used by any thread that hasn't been given a node's)
+        Python25Compatibility.install();
         
         // JSONObject.NULL
         Py.getAdapter().addPostClass(new PyObjectAdapter() {
