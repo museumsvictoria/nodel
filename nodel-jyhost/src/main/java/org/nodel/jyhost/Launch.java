@@ -21,6 +21,7 @@ import org.nodel.StartupException;
 import org.nodel.Threads;
 import org.nodel.Version;
 import org.nodel.core.Nodel;
+import org.nodel.discovery.TopologyWatcher;
 import org.nodel.host.BootstrapConfig;
 import org.nodel.io.Files;
 import org.nodel.io.Packages;
@@ -395,6 +396,9 @@ public class Launch {
         
         if (firstTime)
             firstTimePrep();
+
+        // nodes start once the network interfaces are known, so don't wait for the first poll
+        TopologyWatcher.shared().checkNow();
     } // (method)
 
     /**
