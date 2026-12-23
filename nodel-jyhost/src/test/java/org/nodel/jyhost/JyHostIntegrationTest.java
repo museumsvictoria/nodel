@@ -7,7 +7,12 @@ import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.InputStreamReader;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -89,13 +94,119 @@ public class JyHostIntegrationTest {
                     FileTime.fromMillis(Files.getLastModifiedTime(emitterScriptFile).toMillis() + 10000));
             waitForContains(emitterConsole, "Emitter at_cleanup ran", process, output, 60000);
         } finally {
-            process.destroy();
-            if (!process.waitFor(10, TimeUnit.SECONDS)) {
-                process.destroyForcibly();
-            }
-            gobbler.join(5000);
+            stopHost(process, gobbler);
             deleteTree(root);
         }
+    }
+
+    /**
+     * Device protocols compare what they receive with byte literals and hex-encode it for logging. Both have to
+     * work for bytes of 0x80 and above, directly from a socket and by way of a request queue.
+     */
+    @Test
+    public void binaryDeviceDataMatchesByteLiterals() throws Exception {
+        Path root = Files.createTempDirectory("nodel-jyhost-it-");
+        Path nodesRoot = root.resolve("nodes");
+        Path displayRoot = nodesRoot.resolve("Display");
+        Files.createDirectories(displayRoot);
+
+        try (ServerSocket tcpDevice = new ServerSocket(0, 50, InetAddress.getLoopbackAddress());
+             DatagramSocket udpDevice = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
+            startDaemon(() -> serveDisplay(tcpDevice));
+            startDaemon(() -> echo(udpDevice));
+
+            writeFile(displayRoot.resolve("script.py"), displayScript(tcpDevice.getLocalPort(), udpDevice.getLocalPort()));
+
+            Process process = startHost(root, nodesRoot);
+            StringBuilder output = new StringBuilder();
+            Thread gobbler = startGobbler(process.getInputStream(), output);
+
+            try {
+                int port = waitForPort(root.resolve(".lastHTTPPort"), process, output, 30000);
+                String console = "http://127.0.0.1:" + port + "/REST/nodes/Display/console?from=0&max=200";
+
+                waitForContains(console, "UDP matched aa0180ff", process, output, 30000);
+                waitForContains(console, "TCP negotiated fffd18", process, output, 30000);
+                waitForContains(console, "Queue acknowledged aaff01034112257b", process, output, 30000);
+            } finally {
+                stopHost(process, gobbler);
+                deleteTree(root);
+            }
+        }
+    }
+
+    private static String displayScript(int tcpPort, int udpPort) {
+        return "queue = request_queue()\n" +
+                "\n" +
+                "def tcp_received(data):\n" +
+                "    if data[0] == '\\xff' and data[1] == '\\xfd':\n" +
+                "        console.info('TCP negotiated %s' % data.encode('hex'))\n" +
+                "        tcp.send('\\xff\\xfc%s' % data[2])\n" +
+                "        queue.request(lambda: tcp.send('\\xaa\\x12\\x01\\x01\\x25\\x39'), acknowledged)\n" +
+                "    elif data.startswith('\\xaa'):\n" +
+                "        queue.handle(data)\n" +
+                "\n" +
+                "def acknowledged(resp):\n" +
+                "    if resp[0] != '\\xaa' or resp[1] != '\\xff':\n" +
+                "        raise Exception('Bad message structure')\n" +
+                "    console.info('Queue acknowledged %s' % resp.encode('hex'))\n" +
+                "\n" +
+                "def tcp_sent(data):\n" +
+                "    console.info('TCP sent %s' % data.encode('hex'))\n" +
+                "\n" +
+                "tcp = TCP(dest='127.0.0.1:" + tcpPort + "', received=tcp_received, sent=tcp_sent,\n" +
+                "          sendDelimiters=None, receiveDelimiters=None)\n" +
+                "\n" +
+                "def udp_received(source, data):\n" +
+                "    if data == '\\xaa\\x01\\x80\\xff':\n" +
+                "        console.info('UDP matched %s' % data.encode('hex'))\n" +
+                "\n" +
+                "udp = UDP(source='127.0.0.1:0', dest='127.0.0.1:" + udpPort + "', received=udp_received,\n" +
+                "          ready=lambda: udp.send('\\xaa\\x01\\x80\\xff'))\n";
+    }
+
+    /**
+     * A display that opens with a telnet option request and only acknowledges commands once it's been refused.
+     */
+    private static void serveDisplay(ServerSocket server) {
+        while (!server.isClosed()) {
+            try (Socket socket = server.accept()) {
+                socket.getOutputStream().write(new byte[] {(byte) 0xff, (byte) 0xfd, 0x18});
+                byte[] refusal = socket.getInputStream().readNBytes(3);
+                if (refusal.length == 3 && refusal[1] == (byte) 0xfc) {
+                    socket.getInputStream().readNBytes(6);
+                    socket.getOutputStream().write(
+                            new byte[] {(byte) 0xaa, (byte) 0xff, 0x01, 0x03, 0x41, 0x12, 0x25, 0x7b});
+                }
+                socket.getInputStream().read();
+            } catch (IOException ignore) {
+            }
+        }
+    }
+
+    private static void echo(DatagramSocket socket) {
+        DatagramPacket packet = new DatagramPacket(new byte[512], 512);
+        while (!socket.isClosed()) {
+            try {
+                socket.receive(packet);
+                socket.send(packet);
+            } catch (IOException ignore) {
+            }
+        }
+    }
+
+    private static void startDaemon(Runnable runnable) {
+        Thread thread = new Thread(runnable);
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private static void stopHost(Process process, Thread gobbler) throws InterruptedException {
+        process.destroy();
+        if (!process.waitFor(10, TimeUnit.SECONDS)) {
+            process.destroyForcibly();
+        }
+        gobbler.join(5000);
     }
 
     private static String emitterScript(String suffix) {
