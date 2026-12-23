@@ -77,6 +77,7 @@ The embedded Python runtime is Jython 2.7 (previously 2.5). Recipes written for 
 * Passing arguments to a new-style class that has no `__init__` raises a `TypeError`, and repeating a keyword argument in a call is a syntax error.
 * Malformed XML raises `ElementTree.ParseError` instead of `ExpatError`.
 * A Java list or set now equals a Python one with the same items. On 2.5 they were never equal.
+* `file()` and values set in `os.environ` need `unicode` for accents, e.g. `file(u'café.txt')`. `open()` takes either.
 * `str()` of a `float` from 1e11 up to 1e12 gives `1e+11` instead of `100000000000.0`. Use `'%.0f' % value`.
 
 `except X, e` still works, and so does `except X as e`. Prefer the second form, as Python 3 only accepts that one.

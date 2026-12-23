@@ -208,7 +208,7 @@ public class JyHostIntegrationTest {
     public void recipesWrittenForJython25StillWork() throws Exception {
         Path root = Files.createTempDirectory("nodel-jyhost-it-");
         Path nodesRoot = root.resolve("nodes");
-        Path recipeRoot = nodesRoot.resolve("Recipe");
+        Path recipeRoot = nodesRoot.resolve("Recip\u00e9"); // (file names with accents need care; node names ignore them)
         Files.createDirectories(recipeRoot);
 
         try {
@@ -220,7 +220,9 @@ public class JyHostIntegrationTest {
     }
 
     private static String recipeFor25() {
-        return "differences = []\n" +
+        return "import os, java\n" +
+                "\n" +
+                "differences = []\n" +
                 "\n" +
                 "def check(name, func):\n" +
                 "    try:\n" +
@@ -247,6 +249,19 @@ public class JyHostIntegrationTest {
                 "check('text as a dictionary key', lambda: {'\\xaa\\x01': 1}[id] == 1)\n" +
                 "check('text searched for bytes', lambda: id.startswith('\\xaa') and '\\x01' in id)\n" +
                 "check('text as hex', lambda: id.encode('hex') == 'aa01')\n" +
+                "\n" +
+                "def write(name):\n" +
+                "    f = open(name, 'w')\n" +
+                "    f.write('x')\n" +
+                "    f.close()\n" +
+                "    return True\n" +
+                "\n" +
+                "check('folder with an accent', lambda: os.getcwd().endswith('Recip\\xe9'))\n" +
+                "check('file in that folder', lambda: os.path.exists(os.path.join(os.getcwd(), 'script.py')))\n" +
+                "check('that folder in Java', lambda: java.io.File(os.getcwd(), 'script.py').exists())\n" +
+                "check('file name with an accent', lambda: write('caf\\xe9.txt') and os.path.getsize('caf\\xe9.txt') == 1)\n" +
+                "check('that file in a listing', lambda: 'caf\\xe9.txt' in os.listdir('.'))\n" +
+                "check('that file removed', lambda: os.remove('caf\\xe9.txt') is None and not os.path.exists('caf\\xe9.txt'))\n" +
                 "check('script name', lambda: __name__ != '__main__')\n" +
                 "\n" +
                 "console.info('Differences: %s.' % (', '.join(differences) or 'none'))\n";
