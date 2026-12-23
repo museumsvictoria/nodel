@@ -199,6 +199,57 @@ public class JyHostIntegrationTest {
         }
     }
 
+    /**
+     * What Jython 2.7 changed and recipes written for 2.5 depend on.
+     */
+    @Test
+    public void recipesWrittenForJython25StillWork() throws Exception {
+        Path root = Files.createTempDirectory("nodel-jyhost-it-");
+        Path nodesRoot = root.resolve("nodes");
+        Path recipeRoot = nodesRoot.resolve("Recipe");
+        Files.createDirectories(recipeRoot);
+
+        try {
+            writeFile(recipeRoot.resolve("script.py"), recipeFor25());
+            assertNodeLogs(root, nodesRoot, "Recipe", "Differences: none.");
+        } finally {
+            deleteTree(root);
+        }
+    }
+
+    private static String recipeFor25() {
+        return "differences = []\n" +
+                "\n" +
+                "def check(name, func):\n" +
+                "    try:\n" +
+                "        if not func(): differences.append(name)\n" +
+                "    except Exception, e:\n" +
+                "        differences.append('%s (%s)' % (name, e))\n" +
+                "\n" +
+                "info = json_decode('{\"id\": \"\\\\u00aa\\\\u0001\", \"numbers\": [5, 6, 7], \"names\": [\"a\", \"b\"]}')\n" +
+                "id = info['id']\n" +
+                "\n" +
+                "def forget(key):\n" +
+                "    del info[key]\n" +
+                "    return True\n" +
+                "\n" +
+                "check('missing key', lambda: info['label'] is None and (info['label'] or 'none') == 'none')\n" +
+                "check('missing key in a format', lambda: '%(label)s' % info == 'None')\n" +
+                "check('deleting a missing key', lambda: forget('label'))\n" +
+                "check('printed map', lambda: str(json_decode('{\"a\": {\"b\": 1}}')) == '{a={b=1}}')\n" +
+                "check('remove by index', lambda: info['numbers'].remove(1) == 6 and list(info['numbers']) == [5, 7])\n" +
+                "check('remove by value', lambda: info['names'].remove('a') and not info['names'].remove('z'))\n" +
+                "check('Java collection of values', lambda: json_decode('{\"a\": 1}').values().size() == 1)\n" +
+                "check('text equal to bytes', lambda: id == '\\xaa\\x01' and id[0] == chr(0xaa))\n" +
+                "check('text and bytes joined', lambda: '\\xff' + id == '\\xff\\xaa\\x01')\n" +
+                "check('text as a dictionary key', lambda: {'\\xaa\\x01': 1}[id] == 1)\n" +
+                "check('text searched for bytes', lambda: id.startswith('\\xaa') and '\\x01' in id)\n" +
+                "check('text as hex', lambda: id.encode('hex') == 'aa01')\n" +
+                "check('script name', lambda: __name__ != '__main__')\n" +
+                "\n" +
+                "console.info('Differences: %s.' % (', '.join(differences) or 'none'))\n";
+    }
+
     private static void assertNodeLogs(Path root, Path nodesRoot, String node, String expected) throws Exception {
         Files.deleteIfExists(root.resolve(".lastHTTPPort"));
         Process process = startHost(root, nodesRoot);

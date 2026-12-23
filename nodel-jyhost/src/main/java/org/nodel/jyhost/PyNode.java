@@ -564,6 +564,9 @@ public class PyNode extends BaseDynamicNode {
 
             _python = PythonInterpreter.threadLocalStateInterpreter(_globals);
 
+            // as in Jython 2.5, so that a script's "if __name__ == '__main__'" block still doesn't run
+            _globals.__delitem__("__name__");
+
         } finally {
             untrackFunction("(instance creation)");
             
@@ -866,6 +869,7 @@ public class PyNode extends BaseDynamicNode {
         // system state, which is only reliably available after interpreter creation.
         _pySystemState = Py.getSystemState();
         configurePythonState(_pySystemState);
+        Python25Compatibility.apply(_pySystemState);
 
         _callbackQueue = new CallbackQueue();
         _toolkit = new ManagedToolkit(this)

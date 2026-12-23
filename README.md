@@ -71,11 +71,15 @@ The simple high-level nature of the Nodel protocol means aternative languages an
 
 ###### Jython 2.7 migration notes
 
-The embedded Python runtime is Jython 2.7 (previously 2.5). Most recipes work unchanged, but watch for:
+The embedded Python runtime is Jython 2.7 (previously 2.5). Recipes written for 2.5 should work unchanged, as Nodel keeps the behaviour they rely on, such as `None` for a missing parameter and byte literals like `'\xaa'` matching device data. The differences left are rare:
 
-* Missing keys on Java `Map` objects (e.g. `java.util.LinkedHashMap`) now raise `KeyError` like a regular Python `dict`; Jython 2.5 returned `None`. Use `.get(key)` where a missing key is expected.
-* The `str()` representation of Java maps changed from `{key=value}` to `{'key': 'value'}` — don't parse it.
-* `python.import.site` is disabled by default for faster startup, so `site-packages` inside the Jython runtime isn't scanned. Bundle third-party pure-Python libraries beside `script.py` (the node folder is on `sys.path`), or extend `sys.path` in the recipe. Pass `-Dpython.import.site=true` to restore the old behaviour.
+* `raise 'text'` raises a `TypeError`. Use `raise Exception('text')`.
+* Passing arguments to a new-style class that has no `__init__` raises a `TypeError`, and repeating a keyword argument in a call is a syntax error.
+* Malformed XML raises `ElementTree.ParseError` instead of `ExpatError`.
+* A Java list or set now equals a Python one with the same items. On 2.5 they were never equal.
+* `str()` of a `float` from 1e11 up to 1e12 gives `1e+11` instead of `100000000000.0`. Use `'%.0f' % value`.
+
+`except X, e` still works, and so does `except X as e`. Prefer the second form, as Python 3 only accepts that one.
 
 ### Nodes
 
