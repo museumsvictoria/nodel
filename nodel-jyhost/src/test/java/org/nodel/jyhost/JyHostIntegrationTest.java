@@ -213,14 +213,15 @@ public class JyHostIntegrationTest {
 
         try {
             writeFile(recipeRoot.resolve("script.py"), recipeFor25());
-            assertNodeLogs(root, nodesRoot, "Recipe", "Differences: none.");
+            // (dates only go wrong away from UTC)
+            assertNodeLogs(root, nodesRoot, "Recipe", "Differences: none.", "-Duser.timezone=Australia/Melbourne");
         } finally {
             deleteTree(root);
         }
     }
 
     private static String recipeFor25() {
-        return "import os, java\n" +
+        return "import os, java, datetime, time\n" +
                 "\n" +
                 "differences = []\n" +
                 "\n" +
@@ -262,14 +263,23 @@ public class JyHostIntegrationTest {
                 "check('file name with an accent', lambda: write('caf\\xe9.txt') and os.path.getsize('caf\\xe9.txt') == 1)\n" +
                 "check('that file in a listing', lambda: 'caf\\xe9.txt' in os.listdir('.'))\n" +
                 "check('that file removed', lambda: os.remove('caf\\xe9.txt') is None and not os.path.exists('caf\\xe9.txt'))\n" +
+                "check('blank folder name', lambda: os.path.exists('') and 'script.py' in os.listdir(''))\n" +
                 "check('script name', lambda: __name__ != '__main__')\n" +
+                "\n" +
+                "check('map compared with nothing', lambda: (info > None) != (info < None))\n" +
+                "check('Java set compared with nothing', lambda: info.keySet() != None and {info.keySet(): 1})\n" +
+                "check('undecodable text as hex', lambda: json_decode('{\"a\": \"\\\\ufffdJ\"}')['a'].encode('hex') == 'fd4a')\n" +
+                "check('date given to Java', lambda: ' 03:04:05' in json_encode({'at': datetime.datetime(2020, 1, 2, 3, 4, 5)}))\n" +
+                "check('time followed by text', lambda: time.strptime('03:04:05.678Z', '%H:%M:%S')[3:6] == (3, 4, 5))\n" +
+                "check('time without a year', lambda: time.strptime('14:30', '%H:%M')[0] == 1970)\n" +
+                "check('formatted time with an accent', lambda: time.strftime('%Hh\\xe9', (2020, 1, 2, 3, 4, 5, 3, 2, 0)) == '03h\\xe9')\n" +
                 "\n" +
                 "console.info('Differences: %s.' % (', '.join(differences) or 'none'))\n";
     }
 
-    private static void assertNodeLogs(Path root, Path nodesRoot, String node, String expected) throws Exception {
+    private static void assertNodeLogs(Path root, Path nodesRoot, String node, String expected, String... jvmArgs) throws Exception {
         Files.deleteIfExists(root.resolve(".lastHTTPPort"));
-        Process process = startHost(root, nodesRoot);
+        Process process = startHost(root, nodesRoot, jvmArgs);
         StringBuilder output = new StringBuilder();
         Thread gobbler = startGobbler(process.getInputStream(), output);
 

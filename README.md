@@ -78,6 +78,8 @@ The embedded Python runtime is Jython 2.7 (previously 2.5). Recipes written for 
 * Malformed XML raises `ElementTree.ParseError` instead of `ExpatError`.
 * A Java list or set now equals a Python one with the same items. On 2.5 they were never equal.
 * `file()` and values set in `os.environ` need `unicode` for accents, e.g. `file(u'café.txt')`. `open()` takes either.
+* On a `str`, `upper()`, `lower()` and `isalpha()` only know ASCII letters. On `unicode`, `strip()` and `split()` also treat `\xa0` and `\x85` as spaces.
+* `strptime()` raises a `ValueError` for a leading space or a value out of range, e.g. `25:70`, instead of adjusting it.
 * `str()` of a `float` from 1e11 up to 1e12 gives `1e+11` instead of `100000000000.0`. Use `'%.0f' % value`.
 
 `except X, e` still works, and so does `except X as e`. Prefer the second form, as Python 3 only accepts that one.

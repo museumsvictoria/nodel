@@ -80,7 +80,9 @@ public class SharedLibraryImporter extends PyObject {
         if (code.co_filename.contains("/__init__"))
             dict.__setitem__("__path__", new PyList(new PyObject[] { new PyString(LIBRARY_PATH) }));
 
-        return imp.createFromCode(name, code, code.co_filename);
+        PyObject module = imp.createFromCode(name, code, code.co_filename);
+        Python25Compatibility.apply(name, module);
+        return module;
     }
 
     private Optional<PyBaseCode> lookup(String name) {
