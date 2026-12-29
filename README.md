@@ -69,6 +69,21 @@ There are example available on the [recipes](https://github.com/museumsvictoria/
 
 The simple high-level nature of the Nodel protocol means aternative languages and environments can easily participate in the Nodel network as long as they come with a minimal set of networking functions.
 
+###### Jython 2.7 migration notes
+
+The embedded Python runtime is Jython 2.7 (previously 2.5). Recipes written for 2.5 should work unchanged, as Nodel keeps the behaviour they rely on, such as `None` for a missing parameter and byte literals like `'\xaa'` matching device data. The differences left are rare:
+
+* `raise 'text'` raises a `TypeError`. Use `raise Exception('text')`.
+* Passing arguments to a new-style class that has no `__init__` raises a `TypeError`, and repeating a keyword argument in a call is a syntax error.
+* Malformed XML raises `ElementTree.ParseError` instead of `ExpatError`.
+* A Java list or set now equals a Python one with the same items. On 2.5 they were never equal.
+* `file()` and values set in `os.environ` need `unicode` for accents, e.g. `file(u'café.txt')`. `open()` takes either.
+* On a `str`, `upper()`, `lower()` and `isalpha()` only know ASCII letters. On `unicode`, `strip()` and `split()` also treat `\xa0` and `\x85` as spaces.
+* `strptime()` raises a `ValueError` for a leading space or a value out of range, e.g. `25:70`, instead of adjusting it.
+* `str()` of a `float` from 1e11 up to 1e12 gives `1e+11` instead of `100000000000.0`. Use `'%.0f' % value`.
+
+`except X, e` still works, and so does `except X as e`. Prefer the second form, as Python 3 only accepts that one.
+
 ### Nodes
 
 A node is a self-managed, self-announcing, self-describing member of the subscription-based event-network. It's generated when a recipe sits inside the `/nodes/node_name` folder of a nodehost.
