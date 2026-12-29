@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -604,14 +605,15 @@ public class PyNode extends BaseDynamicNode {
         Bindings bindings = Bindings.Empty;
         
         List<String> dependenciesUsed = new ArrayList<>(); // holds the dependencies actually used (for logging purposes)
-
-        // remote actions/events created at module level (during script execution)
-        // resolve their binding values through '_config', so the incoming config
-        // must be in place before any script runs
-        _config = config;
-
+        
         try {
             cleanupBindings();
+            
+            // scripts can create remote actions and events while they load, so the config
+            // and somewhere to hold them must be ready before any script runs
+            _config = config;
+            _bindings = emptyBindings();
+            injectRemoteBindingValues(_config, _bindings.remote);
             
             // inject "self" as '_node'
             _python.set("_node", this);
@@ -687,6 +689,16 @@ public class PyNode extends BaseDynamicNode {
             
             bindings = BindingsExtractor.extract(_python, warnings);
 
+            // skip declarations that reuse the name of something the scripts already created
+            for (SimpleName name : _bindings.remote.actions.keySet()) {
+                if (bindings.remote.actions.remove(name) != null)
+                    warnings.add("Remote action '" + name + "' already exists; 'remote_action_" + name + "' was skipped.");
+            }
+            for (SimpleName name : _bindings.remote.events.keySet()) {
+                if (bindings.remote.events.remove(name) != null)
+                    warnings.add("Remote event '" + name + "' already exists; 'remote_event_" + name + "' was skipped.");
+            }
+
             if (warnings.size() > 0) {
                 for (String warning : warnings) {
                     _errReader.inject(warning);
@@ -712,7 +724,12 @@ public class PyNode extends BaseDynamicNode {
         
         applyBindings(bindings);
         
-        _bindings = bindings;
+        // add to, rather than replace, what the scripts created while loading
+        _bindings.desc = bindings.desc;
+        _bindings.local = bindings.local;
+        _bindings.params = bindings.params;
+        _bindings.remote.actions.putAll(bindings.remote.actions);
+        _bindings.remote.events.putAll(bindings.remote.events);
         
         try {
             // log a message to the console and the program log
@@ -831,6 +848,19 @@ public class PyNode extends BaseDynamicNode {
         } finally {
             _config = config;
         }        
+    }
+
+    /**
+     * Like 'Bindings.Empty' except remote actions and events can be added to it.
+     */
+    private static Bindings emptyBindings() {
+        Bindings bindings = new Bindings();
+        bindings.local = LocalBindings.Empty;
+        bindings.params = ParameterBindings.Empty;
+        bindings.remote = new RemoteBindings();
+        bindings.remote.actions = new LinkedHashMap<>();
+        bindings.remote.events = new LinkedHashMap<>();
+        return bindings;
     }
 
     /**
