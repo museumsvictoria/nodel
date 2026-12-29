@@ -42,7 +42,11 @@ jobs:
         run: npm run compare:markup
 
   build:
-    name: Build
+    name: Build (Java ${{ matrix.java }})
+    strategy: &java-matrix
+      fail-fast: false
+      matrix:
+        java: [11, 21]
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
@@ -50,11 +54,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 11
+      - name: Setup Java ${{ matrix.java }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 11
+          java-version: ${{ matrix.java }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -63,7 +67,8 @@ jobs:
         run: ./gradlew assemble
 
   unit-tests:
-    name: Unit Tests
+    name: Unit Tests (Java ${{ matrix.java }})
+    strategy: *java-matrix
     runs-on: ubuntu-latest
     timeout-minutes: 5
 
@@ -71,11 +76,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 11
+      - name: Setup Java ${{ matrix.java }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 11
+          java-version: ${{ matrix.java }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -94,7 +99,8 @@ jobs:
           detailed_summary: true
 
   integration-tests:
-    name: Integration Tests
+    name: Integration Tests (Java ${{ matrix.java }})
+    strategy: *java-matrix
     # Playwright 1.52.0 supports Ubuntu 24.04, not the 26.04 latest image.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -103,11 +109,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 11
+      - name: Setup Java ${{ matrix.java }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 11
+          java-version: ${{ matrix.java }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -140,14 +146,15 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: integration-test-logs
+          name: integration-test-logs-java-${{ matrix.java }}
           path: |
             nodel-jyhost/build/reports/tests/
             nodel-jyhost/nodelhost-temp/*.log
           retention-days: 7
 
   e2e-tests:
-    name: E2E Tests
+    name: E2E Tests (Java ${{ matrix.java }})
+    strategy: *java-matrix
     # Playwright 1.52.0 supports Ubuntu 24.04, not the 26.04 latest image.
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -156,11 +163,11 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Setup Java 11
+      - name: Setup Java ${{ matrix.java }}
         uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: 11
+          java-version: ${{ matrix.java }}
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
@@ -193,7 +200,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: e2e-test-logs
+          name: e2e-test-logs-java-${{ matrix.java }}
           path: |
             nodel-jyhost/build/reports/tests/
             nodel-jyhost/nodelhost-temp/*.log
