@@ -612,7 +612,7 @@ public class PyNode extends BaseDynamicNode {
             // scripts can create remote actions and events while they load, so the config
             // and somewhere to hold them must be ready before any script runs
             _config = config;
-            _bindings = emptyBindings();
+            _bindings = bindingsForLoading();
             injectRemoteBindingValues(_config, _bindings.remote);
             
             // inject "self" as '_node'
@@ -730,6 +730,7 @@ public class PyNode extends BaseDynamicNode {
         _bindings.params = bindings.params;
         _bindings.remote.actions.putAll(bindings.remote.actions);
         _bindings.remote.events.putAll(bindings.remote.events);
+        _listedRemote = _bindings.remote;
         
         try {
             // log a message to the console and the program log
@@ -851,12 +852,12 @@ public class PyNode extends BaseDynamicNode {
     }
 
     /**
-     * Like 'Bindings.Empty' except remote actions and events can be added to it.
+     * Has no remote actions or events yet, but they can be added. The rest is kept until the scripts have loaded.
      */
-    private static Bindings emptyBindings() {
+    private Bindings bindingsForLoading() {
         Bindings bindings = new Bindings();
-        bindings.local = LocalBindings.Empty;
-        bindings.params = ParameterBindings.Empty;
+        bindings.local = _bindings.local;
+        bindings.params = _bindings.params;
         bindings.remote = new RemoteBindings();
         bindings.remote.actions = new LinkedHashMap<>();
         bindings.remote.events = new LinkedHashMap<>();
@@ -1181,6 +1182,11 @@ public class PyNode extends BaseDynamicNode {
         bindRemoteEvents(remoteBindings.events);
     } // (method)
     
+    /**
+     * The remote actions and events shown to users, which stay the same while scripts are reloading.
+     */
+    private volatile RemoteBindings _listedRemote = RemoteBindings.Empty;
+    
     public class Remote {
 
         /**
@@ -1188,7 +1194,7 @@ public class PyNode extends BaseDynamicNode {
          */
         @Service(name = "schema", title = "Schema", desc = "Returns the processed schema that produces data that can be used by 'save'.")
         public Map<String, Object> getSchema() {
-            return _bindings.remote.asSchema();
+            return _listedRemote.asSchema();
         }
         
         @Service(name = "save", title = "Save", desc = "Saves the remote binding values.")
