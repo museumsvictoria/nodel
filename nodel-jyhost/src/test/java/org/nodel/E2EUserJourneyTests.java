@@ -153,12 +153,16 @@ public class E2EUserJourneyTests extends TestBase {
             assertTrue(getResponse.text().contains(BINDING_PRODUCER_NODE),
                 "Remote binding must reference producer node");
 
+            // Saving returns before the binding is wired, and events emitted until then can be lost
+            assertTrue(waitForActivityContains(BINDING_CONSUMER_NODE, "Wired", 10000),
+                "Binding must be wired before the producer emits");
+
             // Trigger producer and verify consumer receives
             String uniqueValue = "binding-test-" + System.currentTimeMillis();
             apiPost("/nodes/" + encode(BINDING_PRODUCER_NODE) + "/actions/sendPing/call",
                 "{\"arg\": \"" + uniqueValue + "\"}");
 
-            // Wait for consumer to receive and log the ping (bindings need time to establish)
+            // Wait for consumer to receive and log the ping
             assertTrue(waitForConsoleContains(BINDING_CONSUMER_NODE, uniqueValue, 10000),
                 "Consumer must have logged received ping value: " + uniqueValue);
 
