@@ -3519,7 +3519,10 @@ var process_form = function(log){
     if(!log.ani) {
       var col = log.type == 'action' ? colours['success'] : colours['danger'];
       var def = colours['default'];
-      $(ele).find('button[type="submit"] > span').stop(true, true).css({'color': col}).animate({'color': def}, 1000);
+      var icons = $(ele).find('button[type="submit"] > span');
+      // reading offsetWidth applies the flash colour before the fade starts
+      icons.css({'transition': 'none', 'color': col}).each(function() { void this.offsetWidth; });
+      icons.css({'transition': 'color 1s cubic-bezier(0.45, 0, 0.55, 1)', 'color': def});
     };
   });
 }

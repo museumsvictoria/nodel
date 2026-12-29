@@ -90,6 +90,32 @@ public class E2EUserJourneyTests extends TestBase {
             "Activity must contain Status event after action");
     }
 
+    @Test
+    @Order(5)
+    void testActionButtonFlashesThenFadesBack() {
+        navigateToNode(TEST_NODE);
+        String icon = ".nodel-schema-action[data-name='testAction'] button[type=submit] > span";
+        waitForElement(icon);
+
+        page.evaluate("selector => {" +
+            "  const icon = document.querySelector(selector);" +
+            "  window.iconColours = [];" +
+            "  (function sample() {" +
+            "    const colour = getComputedStyle(icon).color;" +
+            "    if (iconColours[iconColours.length - 1] !== colour) iconColours.push(colour);" +
+            "    requestAnimationFrame(sample);" +
+            "  })();" +
+            "}", icon);
+        apiPost("/nodes/" + encode(TEST_NODE) + "/actions/testAction/call", "{\"arg\": \"flash\"}");
+
+        // the in-between colours show that it fades rather than snapping back
+        page.waitForFunction("() => {" +
+            "  const flash = iconColours.indexOf(colours['success']);" +
+            "  const back = iconColours.indexOf(colours['default'], flash);" +
+            "  return flash >= 0 && back - flash > 3;" +
+            "}", null, new Page.WaitForFunctionOptions().setTimeout(10000));
+    }
+
     // ===== Node Creation via UI =====
 
     @Test
