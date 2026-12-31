@@ -11,7 +11,7 @@
   var idCounter = 0;
   var templateCache = null;
   var XML_MIME = 'application/xml';
-  var debugEnabled = getQueryParam('legacyDebug') === '1';
+  var debugEnabled = /[?&]legacyDebug=1(&|$)/.test(window.location.search);
   var unknownTags = {};
   var revealGated = window.NODEL_LEGACY_REVEAL_GATED === true;
 
@@ -24,9 +24,13 @@
     console.log.apply(console, args);
   }
 
-  function getQueryParam(name) {
-    var url = new URL(window.location.href);
-    return url.searchParams.get(name);
+  function queryParamName(part) {
+    var name = part.split('=')[0].replace(/\+/g, ' ');
+    try {
+      return decodeURIComponent(name);
+    } catch (error) {
+      return name;
+    }
   }
 
   function sanitizeNav(value) {
@@ -906,11 +910,22 @@
   }
 
   function fetchText(url) {
-    return fetch(url, { credentials: 'same-origin' }).then(function(response) {
-      if (!response.ok) {
-        throw new Error('Failed to load ' + url + ' (' + response.status + ')');
-      }
-      return response.text();
+    // Not fetch or URL.searchParams: wall panels can run browsers older than both.
+    return new Promise(function(resolve, reject) {
+      var request = new XMLHttpRequest();
+      request.open('GET', url);
+      request.overrideMimeType('text/plain; charset=utf-8');
+      request.onload = function() {
+        if (request.status >= 200 && request.status < 300) {
+          resolve(request.responseText);
+        } else {
+          reject(new Error('Failed to load ' + url + ' (' + request.status + ')'));
+        }
+      };
+      request.onerror = function() {
+        reject(new Error('Failed to load ' + url));
+      };
+      request.send();
     });
   }
 
@@ -923,10 +938,11 @@
   }
 
   function xmlFetchUrl(targetPath) {
-    var url = new URL(targetPath, window.location.href);
-    url.hash = '';
-    url.searchParams.set('_raw', '1');
-    return url.href;
+    var parts = targetPath.split('#')[0].split('?');
+    var query = parts.slice(1).join('?').split('&').filter(function(part) {
+      return part && queryParamName(part) !== '_raw';
+    });
+    return parts[0] + '?' + query.concat('_raw=1').join('&');
   }
 
   function getJsRenderTemplates() {

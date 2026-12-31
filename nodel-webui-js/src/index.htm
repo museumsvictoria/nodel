@@ -10,10 +10,21 @@
     <script>
       (function() {
         'use strict';
-        var url = new URL(window.location.href);
-        var hasExplicit = url.searchParams.has('xml');
-        var explicit = url.searchParams.get('xml');
+        var explicit = null;
         var target;
+
+        function decode(value) {
+          value = value.replace(/\+/g, ' ');
+          try { return decodeURIComponent(value); }
+          catch (error) { return value; }
+        }
+
+        var query = window.location.search.slice(1).split('&').filter(function(part) {
+          var pair = part.split('=');
+          if (decode(pair[0]) !== 'xml') return part;
+          if (explicit === null) explicit = decode(pair.slice(1).join('='));
+          return false;
+        });
 
         function fail(message) {
           document.body.textContent = message;
@@ -29,25 +40,31 @@
           return value.replace(/^\.\//, '');
         }
 
-        if (hasExplicit) {
+        if (explicit !== null) {
           try { target = validate(explicit); }
           catch (error) { fail('Unable to load the requested XML page.'); return; }
-        } else if (/^\/nodes\/[^/]+\/(?:index\.htm)?$/.test(url.pathname)) {
-          fetch(new URL('index.xml?_raw=1', url.href), { credentials: 'same-origin' }).then(function(response) {
-            target = response.ok ? 'index.xml' : 'nodel.xml';
+        } else if (/^\/nodes\/[^/]+\/(?:index\.htm)?$/.test(window.location.pathname)) {
+          // Not fetch or URL.searchParams: wall panels can run browsers older than both.
+          var request = new XMLHttpRequest();
+          request.open('GET', 'index.xml?_raw=1');
+          request.onload = function() {
+            target = request.status >= 200 && request.status < 300 ? 'index.xml' : 'nodel.xml';
             navigate();
-          }).catch(function() {
+          };
+          request.onerror = function() {
             fail('Unable to determine the default node page. Please retry.');
-          });
+          };
+          request.send();
           return;
         } else {
           target = 'locals.xml';
         }
 
         function navigate() {
-          url.pathname = new URL(target, url.href).pathname;
-          url.searchParams.delete('xml');
-          window.location.replace(url.href);
+          var location = window.location;
+          location.replace(location.protocol + '//' + location.host +
+              location.pathname.replace(/[^\/]*$/, '') + target +
+              (query.length ? '?' + query.join('&') : '') + location.hash);
         }
         navigate();
       })();
