@@ -31,8 +31,9 @@ import com.cronutils.parser.CronParser;
  * day-of-week — including names (e.g. 'MON', 'JAN') and Sunday as 0 or 7. The host
  * timezone applies unless an IANA timezone (e.g. 'Australia/Melbourne') is given.
  *
- * Occurrences that fall inside a daylight-saving gap are skipped; an occurrence that
- * wall-clock time visits twice (daylight-saving overlap) applies once, at the first pass.
+ * Occurrences that fall inside a daylight-saving gap are skipped. In the hour that repeats
+ * when the clock goes back, an occurrence may apply on the first pass, the second or both,
+ * depending on the expression.
  */
 public class CronExpressions {
 

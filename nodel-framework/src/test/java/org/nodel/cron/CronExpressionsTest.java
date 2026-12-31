@@ -278,9 +278,9 @@ public class CronExpressionsTest {
     }
 
     @Test
-    public void dstOverlapFiresOnceAtTheFirstPass() {
+    public void dailyOccurrenceInDstOverlapFiresOnce() {
         // Melbourne fall-back 2026-04-05: 03:00 rewinds to 02:00, so wall-clock 02:30 happens twice;
-        // the occurrence applies once, at the first (daylight-saving) pass
+        // a once-a-day expression applies at the first (daylight-saving) pass
         ZonedDateTime beforeOverlap = ZonedDateTime.of(2026, 4, 4, 12, 0, 0, 0, MELBOURNE);
 
         ZonedDateTime first = next("30 2 * * *", beforeOverlap);
