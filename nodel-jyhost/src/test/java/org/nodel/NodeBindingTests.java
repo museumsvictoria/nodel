@@ -114,6 +114,10 @@ public class NodeBindingTests extends TestBase {
     @Test
     @Order(20)
     public void testEventPropagation() {
+        // Saving returns before the binding is wired, and events emitted until then can be lost
+        assertTrue(waitForActivityContains(CONSUMER_NODE, "Wired", 10000),
+            "Binding must be wired before the producer emits");
+
         String uniqueValue = "ping-" + System.currentTimeMillis();
 
         // Trigger producer's action which emits event

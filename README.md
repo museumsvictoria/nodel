@@ -73,7 +73,7 @@ The simple high-level nature of the Nodel protocol means aternative languages an
 
 A node is a self-managed, self-announcing, self-describing member of the subscription-based event-network. It's generated when a recipe sits inside the `/nodes/node_name` folder of a nodehost.
 
-![5b4c17b046eae](https://i.loli.net/2018/07/16/5b4c17b046eae.png)
+![A recipe becomes a node](docs/images/recipe-to-node.png)
 
 A node might represent and manage:
 
@@ -109,7 +109,7 @@ System requirements
 
 Quick start
 ===========
-![5b4c2e9005ffc](https://i.loli.net/2018/07/16/5b4c2e9005ffc.gif)
+![Starting Nodel from a console, then adding a node from a recipe in the web interface](docs/images/quick-start.gif)
 * **download a [release](https://github.com/museumsvictoria/nodel/releases)**
 * open a console
 * `java -jar nodel.jar`
@@ -123,7 +123,7 @@ Building and releases
 
 Notes
 =====
-* minimum required Java version is Java 11 (available from [AdoptOpenJDK](https://adoptopenjdk.net/))
+* minimum required Java version is Java 11 (available from [Eclipse Temurin](https://adoptium.net/))
 * also runs fine on Java 21 LTS despite console warnings
 * for service / daemon use, see [wiki pages](https://github.com/museumsvictoria/nodel/wiki)
 * check `bootstrap` files for startup config
@@ -134,4 +134,4 @@ Credits
 
 Nodel is a joint venture established between [Museums Victoria](http://museumsvictoria.com.au) and [Automatic](http://automatic.com.au). It was imagined as a replacement for Museum Victoria’s gallery control system at the time.
 
-You may find out more about the Nodel project on the [White Paper](https://raw.githubusercontent.com/museumsvictoria/nodel/gh-pages/docs/White_Paper-Nodel.pdf).
+You may find out more about the Nodel project on the [White Paper (2014)](docs/White_Paper-Nodel.pdf).

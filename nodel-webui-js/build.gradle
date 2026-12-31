@@ -41,22 +41,31 @@ node {
 
     workDir = file("${project.buildDir}/nodejs")
     nodeProjectDir = file("${project.projectDir}")
+
+    // 'ci' never rewrites package-lock.json
+    npmInstallCommand = 'ci'
+    // later tasks write into node_modules, which would otherwise trigger a full
+    // reinstall on the next build
+    fastNpmInstall = true
 }
 
 // ensures compatibility with older dependencies that are otherwise forced to be updated
 npmInstall.args = ['--legacy-peer-deps']
 
-npmInstall {
-    // npm prunes bootstrap's nested dev dependencies (installed separately by
-    // grunt-twbs) but leaves the directory, which makes grunt-twbs skip its own
-    // install and fail; remove it so grunt-twbs re-installs a complete set
-    doLast {
-        project.delete("${projectDir}/node_modules/bootstrap/node_modules")
-    }
+// grunt-twbs needs bootstrap's own dev dependencies. It skips installing them if they
+// exist, so do it here: its own attempt fails on Windows (spawn EINVAL on npm.cmd)
+tasks.register('bootstrapInstall', NpmTask) {
+    dependsOn npmInstall
+
+    args = ['install']
+    workingDir = file('node_modules/bootstrap')
+
+    inputs.files('.nvmrc', 'package-lock.json')
+    outputs.dir('node_modules/bootstrap/node_modules')
 }
 
 tasks.register('gruntRun', NpxTask) {
-    dependsOn npmInstall
+    dependsOn bootstrapInstall
 
     command = "grunt"
     // Node's happy-eyeballs races time out under grunt-google-fonts'
