@@ -15,13 +15,6 @@ $.postJSON = function(url, data, callback) {
 
 var counter = 0;
 
-// the app-wide timestamp display format (also registered as the 'nicetime' template helper)
-var nicetime = function (value, precise, format) {
-  if (precise) return moment(value).format('MM-DD HH:mm:ss.SS');
-  if (format) return moment(value).format(format);
-  else return moment(value).format('Do MMM, h:mm a');
-};
-
 $.views.helpers({
   initObj: function (id, value) {
     if(!_.isPlainObject(value)) $.observable(this.data).setProperty(id, {});
@@ -57,7 +50,11 @@ $.views.helpers({
       });
     }
   },
-  nicetime: nicetime,
+  nicetime: function (value, precise, format) {
+    if (precise) return moment(value).format('MM-DD HH:mm:ss.SS');
+    if (format) return moment(value).format(format);
+    else return moment(value).format('Do MMM, h:mm a');
+  },
   fromtime: function(value) {
     now = moment();
     if (typeof(value) == 'string') // treat value as an absolute timestamp
@@ -1315,7 +1312,8 @@ var updateCronFeedback = function(ele) {
     } else if(info.valid) {
       group.removeClass('has-error');
       var text = info.description ? info.description : '';
-      if(info.next) text += (text ? ' — ' : '') + 'next: ' + nicetime(info.next);
+      // (in the timezone the schedule runs in, which can differ from the browser's)
+      if(info.next) text += (text ? ' — ' : '') + 'next: ' + moment.parseZone(info.next).format('ddd D MMM YYYY HH:mm') + ' (' + info.timeZone + ')';
       feedback.text(text);
     } else {
       group.addClass('has-error');

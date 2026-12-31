@@ -401,6 +401,15 @@ public class CronExpressionsTest {
     }
 
     @Test
+    public void toDateTimeKeepsTheTimeOfDayInEveryTimezone() {
+        // JODATIME has its own timezone rules, which can be older than Java's
+        for (String id : ZoneId.getAvailableZoneIds()) {
+            ZonedDateTime source = ZonedDateTime.of(2026, 12, 31, 9, 30, 0, 0, ZoneId.of(id));
+            assertEquals("2026-12-31T09:30:00.000", CronExpressions.toDateTime(source).toLocalDateTime().toString(), id);
+        }
+    }
+
+    @Test
     public void parseTrimsWhitespace() {
         CompiledExpression cron = CronExpressions.parse("  0 9 * * 1-5  ");
         assertNotNull(cron);

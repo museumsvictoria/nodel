@@ -326,16 +326,20 @@ public class CronExpressions {
         if (value == null)
             return null;
 
-        DateTimeZone zone;
+        long millis = value.toInstant().toEpochMilli();
+        int offset = value.getOffset().getTotalSeconds() * 1000;
+
         try {
-            zone = DateTimeZone.forID(value.getZone().getId());
+            DateTimeZone zone = DateTimeZone.forID(value.getZone().getId());
+            if (zone.getOffset(millis) == offset)
+                return new DateTime(millis, zone);
 
         } catch (IllegalArgumentException exc) {
-            // the JODATIME database may trail java.time; preserve the instant using a fixed offset
-            zone = DateTimeZone.forOffsetMillis(value.getOffset().getTotalSeconds() * 1000);
+            // (not a timezone that JODATIME knows)
         }
 
-        return new DateTime(value.toInstant().toEpochMilli(), zone);
+        // the JODATIME database may trail java.time; preserve the time of day using a fixed offset
+        return new DateTime(millis, DateTimeZone.forOffsetMillis(offset));
     }
 
     /**

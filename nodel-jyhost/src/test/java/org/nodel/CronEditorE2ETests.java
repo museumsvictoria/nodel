@@ -1,6 +1,7 @@
 package org.nodel;
 
 import com.microsoft.playwright.APIResponse;
+import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.Locator;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -71,6 +72,8 @@ public class CronEditorE2ETests extends TestBase {
     @BeforeAll
     public static void setup() {
         initBrowser();
+        // run times must be the host's, so look at them from a timezone that no host is likely to use
+        context = browser.newContext(new Browser.NewContextOptions().setTimezoneId("Pacific/Kiritimati"));
 
         assumeTrue(createTestNode(TECH_NODE, CRON_PARAM_SCRIPT), "technical-UI test node must initialise");
         assumeTrue(createTestNode(DASH_NODE, CRON_PARAM_SCRIPT), "dashboard test node must initialise");
@@ -181,7 +184,7 @@ public class CronEditorE2ETests extends TestBase {
         // a valid expression shows the description and the next execution
         input.fill("0 9 * * 1-5");
         assertFeedback(group, "at 09:00 on Mondays to Fridays", false);
-        assertFeedback(group, "next:", false);
+        assertFeedback(group, " 09:00 (", false);
 
         // an invalid expression shows the reason with error styling
         input.fill("61 * * * *");
