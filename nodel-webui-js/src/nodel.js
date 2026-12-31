@@ -1283,8 +1283,10 @@ var updateCronFeedback = function(ele) {
   var input = $(ele);
   var group = input.closest('.form-group');
   var expression = $.trim(input.val());
+  var asked = _.uniqueId();
+  input.data('cronasked', asked);
   var show = function(info) {
-    if($.trim(input.val()) !== expression) return; // superseded while in-flight
+    if(input.data('cronasked') !== asked) return; // superseded while in-flight
     var text = info.error || '';
     if(info.valid) {
       // (in the timezone the schedule runs in, which can differ from the browser's)
@@ -1296,7 +1298,7 @@ var updateCronFeedback = function(ele) {
   };
   if(!expression) return show({});
   // Relative path : $.getJSON(proto+'//'+host+'/nodes/'+encodeURIComponent(node)+'/REST/cron', ...
-  $.getJSON('REST/cron', {'expression': expression, 'timezone': input.data('timezone')}, show).fail(function() { show({}); });
+  $.getJSON('REST/cron', {'expression': expression, 'timezone': input.attr('data-timezone')}, show).fail(function() { show({}); });
 };
 
 // for the cron inputs within an element that were just shown or filled in, other than by typing
@@ -1307,10 +1309,8 @@ var refreshCronFeedback = function(ele) {
 var setEvents = function(){
   $('body').on('input change', 'input.nodel-cron', function () {
     var ele = this;
-    if(!_.isFunction($(ele).data('cronrefresh'))) {
-      $(ele).data('cronrefresh', _.debounce(function() { updateCronFeedback(ele); }, 300));
-    }
-    $(ele).data('cronrefresh')();
+    clearTimeout($(ele).data('crontimer'));
+    $(ele).data('crontimer', setTimeout(function() { updateCronFeedback(ele); }, 300));
   });
   $(window).on('resize', function () {
     updatepadding();
