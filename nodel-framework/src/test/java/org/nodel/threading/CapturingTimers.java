@@ -12,7 +12,6 @@ import java.util.List;
 /**
  * A test-only Timers that records schedule requests instead of arming real
  * timer threads, letting tests fire tasks deterministically.
- * (lives in this package for access to 'TimerTask.nativeTimerTask')
  */
 public class CapturingTimers extends Timers {
 
@@ -38,15 +37,6 @@ public class CapturingTimers extends Timers {
 
     @Override
     public TimerTask schedule(TimerTask task, long delay) {
-        // a placeholder native task so 'TimerTask.cancel' has something to cancel
-        task.nativeTimerTask = new java.util.TimerTask() {
-
-            @Override
-            public void run() {
-            }
-
-        };
-
         scheduled.add(new Scheduled(task, delay));
 
         return task;

@@ -15,23 +15,6 @@ public class Atomic {
     
     /**
      * Atomic way to set if less than.
-     */    
-    public static int atomicIncrementAndWrap(AtomicInteger currentValue, int modulus) {
-        for (;;) {
-            int current = currentValue.get();
-            int next = current + 1;
-
-            if (next == modulus)
-                next = 0;
-
-            if (currentValue.compareAndSet(current, next))
-                return next;
-        } // (for)
-        
-    } // (method)  
-    
-    /**
-     * Atomic way to set if less than.
      */
     public static int atomicLessThanAndSet(int value, AtomicInteger currentValue) {
         for (;;) {

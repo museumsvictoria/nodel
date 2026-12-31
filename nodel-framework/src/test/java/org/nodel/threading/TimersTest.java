@@ -7,36 +7,77 @@ package org.nodel.threading;
  */
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.Timer;
-import java.util.TimerTask;
+import java.lang.ref.WeakReference;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.junit.jupiter.api.Test;
 
 public class TimersTest {
 
-    @Test
-    public void timerThreadKeepsWakingWhenItsNextTaskIsFarOff() throws InterruptedException {
-        Timer timer = Timers.createTimerThread("test timer", 10);
+    private final static Timers s_timers = new Timers("_test");
 
-        TimerTask farOff = new TimerTask() {
+    @Test
+    public void repeatingTaskSurvivesAnError() throws InterruptedException {
+        CountDownLatch runs = new CountDownLatch(3);
+
+        TimerTask task = s_timers.schedule(new TimerTask() {
+
+            @Override
+            public void run() {
+                runs.countDown();
+                throw new Error("(expected)");
+            }
+
+        }, 1, 1);
+
+        assertTrue(runs.await(10, TimeUnit.SECONDS));
+        task.cancel();
+    }
+
+    @Test
+    public void repeatingTaskCanCancelItselfOnItsFirstRun() throws InterruptedException {
+        AtomicInteger runs = new AtomicInteger();
+
+        // (many, as the first run can come before 'schedule' has returned)
+        for (int i = 0; i < 1000; i++) {
+            s_timers.schedule(new TimerTask() {
+
+                @Override
+                public void run() {
+                    runs.incrementAndGet();
+                    cancel();
+                }
+
+            }, 0, 1);
+        }
+
+        Thread.sleep(500);
+        assertEquals(1000, runs.get());
+    }
+
+    @Test
+    public void cancelledTaskIsReleasedLongBeforeItIsDue() throws InterruptedException {
+        // (a node's timer refers to its whole script)
+        WeakReference<TimerTask> task = new WeakReference<>(s_timers.schedule(new TimerTask() {
 
             @Override
             public void run() {
             }
 
-        };
-        timer.schedule(farOff, TimeUnit.DAYS.toMillis(365));
+        }, 3600_000));
 
-        // (cancelled only once the thread is asleep, as it would otherwise be dropped on the way there)
-        Thread.sleep(200);
-        farOff.cancel();
+        task.get().cancel();
 
-        Thread.sleep(500);
-
-        // cancelled tasks are dropped whenever the thread wakes, so none should be left to purge
-        assertEquals(0, timer.purge());
+        for (int i = 0; i < 100 && task.get() != null; i++) {
+            System.gc();
+            Thread.sleep(50);
+        }
+        assertNull(task.get());
     }
 
 }

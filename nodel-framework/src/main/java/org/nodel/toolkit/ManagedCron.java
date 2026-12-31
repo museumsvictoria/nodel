@@ -29,6 +29,11 @@ import org.nodel.threading.Timers;
  */
 public class ManagedCron implements Closeable {
 
+    /**
+     * How often (in millis) to check the wall-clock while waiting, as changing it moves an occurrence closer or further away.
+     */
+    private final static long CLOCK_CHECK_INTERVAL = 60000;
+
     private Object _lock = new Object();
 
     private boolean _shutdown;
@@ -66,8 +71,9 @@ public class ManagedCron implements Closeable {
     /**
      * The occurrence being waited for or, until the timer is re-aimed, the one in progress
      * (null when the expression can never fire).
+     * (volatile because the timer thread mustn't use '_lock', which is held when calling '_timer')
      */
-    private ZonedDateTime _target;
+    private volatile ZonedDateTime _target;
 
     /**
      * (cleared by any stop or reconfiguration made while the callback is in progress)
@@ -83,7 +89,15 @@ public class ManagedCron implements Closeable {
      * (throws IllegalArgumentException on an invalid expression or timezone)
      */
     public ManagedCron(H0 callback, String expression, String timeZone, boolean stoppedAtFirst, H0 threadStateHandler, Timers timerThreads, ThreadPool threadPool, H1<Exception> exceptionHandler, CallbackQueue callbackQueue) {
-        _timer = new ManagedTimer(this::handleTimer, stoppedAtFirst, threadStateHandler, timerThreads, threadPool, exceptionHandler, callbackQueue);
+        _timer = new ManagedTimer(this::handleTimer, stoppedAtFirst, threadStateHandler, timerThreads, threadPool, exceptionHandler, callbackQueue) {
+
+            @Override
+            protected long getRemainingDelay() {
+                ZonedDateTime target = _target;
+                return target == null ? 0 : timeToWait(target);
+            }
+
+        };
         _callback = callback;
 
         _cron = CronExpressions.parse(expression);
@@ -118,6 +132,13 @@ public class ManagedCron implements Closeable {
     }
 
     /**
+     * How long (in millis) until an occurrence or the next clock check, whichever comes first.
+     */
+    private long timeToWait(ZonedDateTime target) {
+        return Math.min(CLOCK_CHECK_INTERVAL, target.toInstant().toEpochMilli() - currentTimeMillis());
+    }
+
+    /**
      * Aims the timer at an occurrence (assumes locked).
      */
     private void aimAt(ZonedDateTime target) {
@@ -130,7 +151,7 @@ public class ManagedCron implements Closeable {
             return;
         }
 
-        _timer.setDelay(Math.max(1, target.toInstant().toEpochMilli() - currentTimeMillis()));
+        _timer.setDelay(Math.max(1, timeToWait(target)));
         _timer.start();
     }
 

@@ -211,8 +211,10 @@ public class ManagedCronTest {
         assertEquals(0, _fires.get());
         assertNull(cron.getLastFired());
         assertEquals(millis(midday), cron.getNextExecution().getMillis());
-        assertFalse(_timers.last().task.isCancelled());
-        assertEquals(millis(midday) - _nowMillis, _timers.last().delay);
+
+        _whileQueued = () -> {};
+        fire(cron);
+        assertEquals(1, _fires.get());
     }
 
     @Test
@@ -357,7 +359,26 @@ public class ManagedCronTest {
 
         ZonedDateTime following = ZonedDateTime.of(2026, 7, 16, 10, 2, 0, 0, MELBOURNE);
         assertEquals(millis(following), cron.getNextExecution().getMillis());
-        assertEquals(70_000, _timers.last().delay);
+    }
+
+    @Test
+    public void clockIsCheckedWhileWaitingWithoutUsingTheThreadPool() {
+        AtomicInteger queued = new AtomicInteger();
+        _whileQueued = queued::incrementAndGet;
+
+        ManagedCron cron = createCron("0 12 * * *", "Australia/Melbourne", false);
+        cron.start();
+        assertEquals(60_000, _timers.last().delay);
+
+        _nowMillis += 60_000;
+        _timers.last().task.run();
+        assertEquals(60_000, _timers.last().delay);
+        assertEquals(0, queued.get());
+
+        // the clock is put forward, past midday
+        _nowMillis = millis(ZonedDateTime.of(2026, 7, 16, 13, 0, 0, 0, MELBOURNE));
+        _timers.last().task.run();
+        assertEquals(1, _fires.get());
     }
 
     @Test

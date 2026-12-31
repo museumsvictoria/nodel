@@ -6,17 +6,19 @@ package org.nodel.threading;
  * file, You can obtain one at http://mozilla.org/MPL/2.0/. 
  */
 
+import java.util.concurrent.Future;
+
 /**
  * The specialised timer task class for use with the Timers class in this package.
  */
 public abstract class TimerTask implements Runnable {
 
-    private boolean _cancelled;
+    private volatile boolean _cancelled;
 
     /**
-     * The native Java timer-task.
+     * (known shortly after being scheduled)
      */
-    java.util.TimerTask nativeTimerTask;
+    volatile Future<?> future;
 
     /**
      * The timer callback.
@@ -28,7 +30,9 @@ public abstract class TimerTask implements Runnable {
      */
     public void cancel() {
         _cancelled = true;
-        this.nativeTimerTask.cancel();
+
+        if (this.future != null)
+            this.future.cancel(false);
     }
 
     public boolean isCancelled() {
