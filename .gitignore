@@ -1,6 +1,7 @@
 /nodel-jyhost/.settings
 /nodel-framework/.settings
 /export
+/build
 /nodel-jyhost/build
 /nodel-framework/build
 /nodel-webui-js/build

@@ -15,6 +15,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Map.Entry;
@@ -608,6 +609,12 @@ public class PyNode extends BaseDynamicNode {
         try {
             cleanupBindings();
             
+            // scripts can create remote actions and events while they load, so the config
+            // and somewhere to hold them must be ready before any script runs
+            _config = config;
+            _bindings = bindingsForLoading();
+            injectRemoteBindingValues(_config, _bindings.remote);
+            
             // inject "self" as '_node'
             _python.set("_node", this);
             
@@ -682,6 +689,16 @@ public class PyNode extends BaseDynamicNode {
             
             bindings = BindingsExtractor.extract(_python, warnings);
 
+            // skip declarations that reuse the name of something the scripts already created
+            for (SimpleName name : _bindings.remote.actions.keySet()) {
+                if (bindings.remote.actions.remove(name) != null)
+                    warnings.add("Remote action '" + name + "' already exists; 'remote_action_" + name + "' was skipped.");
+            }
+            for (SimpleName name : _bindings.remote.events.keySet()) {
+                if (bindings.remote.events.remove(name) != null)
+                    warnings.add("Remote event '" + name + "' already exists; 'remote_event_" + name + "' was skipped.");
+            }
+
             if (warnings.size() > 0) {
                 for (String warning : warnings) {
                     _errReader.inject(warning);
@@ -692,8 +709,6 @@ public class PyNode extends BaseDynamicNode {
             injectRemoteBindingValues(config, bindings.remote);
             
             injectParamValues(config, bindings.params);
-            
-            _config = config;
         } catch (Exception exc) {
             hasErrors = true;
             
@@ -709,7 +724,13 @@ public class PyNode extends BaseDynamicNode {
         
         applyBindings(bindings);
         
-        _bindings = bindings;
+        // add to, rather than replace, what the scripts created while loading
+        _bindings.desc = bindings.desc;
+        _bindings.local = bindings.local;
+        _bindings.params = bindings.params;
+        _bindings.remote.actions.putAll(bindings.remote.actions);
+        _bindings.remote.events.putAll(bindings.remote.events);
+        _listedRemote = _bindings.remote;
         
         try {
             // log a message to the console and the program log
@@ -828,6 +849,19 @@ public class PyNode extends BaseDynamicNode {
         } finally {
             _config = config;
         }        
+    }
+
+    /**
+     * Has no remote actions or events yet, but they can be added. The rest is kept until the scripts have loaded.
+     */
+    private Bindings bindingsForLoading() {
+        Bindings bindings = new Bindings();
+        bindings.local = _bindings.local;
+        bindings.params = _bindings.params;
+        bindings.remote = new RemoteBindings();
+        bindings.remote.actions = new LinkedHashMap<>();
+        bindings.remote.events = new LinkedHashMap<>();
+        return bindings;
     }
 
     /**
@@ -1148,6 +1182,11 @@ public class PyNode extends BaseDynamicNode {
         bindRemoteEvents(remoteBindings.events);
     } // (method)
     
+    /**
+     * The remote actions and events shown to users, which stay the same while scripts are reloading.
+     */
+    private volatile RemoteBindings _listedRemote = RemoteBindings.Empty;
+    
     public class Remote {
 
         /**
@@ -1155,7 +1194,7 @@ public class PyNode extends BaseDynamicNode {
          */
         @Service(name = "schema", title = "Schema", desc = "Returns the processed schema that produces data that can be used by 'save'.")
         public Map<String, Object> getSchema() {
-            return _bindings.remote.asSchema();
+            return _listedRemote.asSchema();
         }
         
         @Service(name = "save", title = "Save", desc = "Saves the remote binding values.")
