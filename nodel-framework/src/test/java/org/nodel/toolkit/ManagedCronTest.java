@@ -519,7 +519,7 @@ public class ManagedCronTest {
     public void exposesDescriptionAndPreviousExecution() {
         ManagedCron cron = createCron("0 9 * * 1-5", "Australia/Melbourne", false);
 
-        assertEquals("at 09:00 every day between Monday and Friday", cron.getDescription());
+        assertEquals("at 09:00 on Mondays to Fridays", cron.getDescription());
 
         // previous occurrence before Thursday 10:00:30 is Thursday 09:00
         ZonedDateTime thursday9am = ZonedDateTime.of(2026, 7, 16, 9, 0, 0, 0, MELBOURNE);

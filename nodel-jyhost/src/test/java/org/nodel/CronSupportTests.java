@@ -94,7 +94,7 @@ public class CronSupportTests extends TestBase {
                 "cron_validate should return None for a valid expression");
         assertTrue(waitForConsoleContains(TOOLKIT_NODE, "validate-bad: Invalid CRON expression", 10000),
                 "cron_validate should return the failure reason");
-        assertTrue(waitForConsoleContains(TOOLKIT_NODE, "describe: at 08:30 every day between Monday and Friday", 10000),
+        assertTrue(waitForConsoleContains(TOOLKIT_NODE, "describe: at 08:30 on Mondays to Fridays", 10000),
                 "cron_describe should produce a human-readable description");
         assertTrue(waitForConsoleContains(TOOLKIT_NODE, "next-in-future: True", 10000),
                 "cron_next should be in the future");
@@ -105,7 +105,7 @@ public class CronSupportTests extends TestBase {
     @Test
     @Order(2)
     public void testCronClassLifecycleFromRecipe() {
-        assertTrue(waitForConsoleContains(TOOLKIT_NODE, "held-description: at 08:30 every day between Monday and Friday", 10000),
+        assertTrue(waitForConsoleContains(TOOLKIT_NODE, "held-description: at 08:30 on Mondays to Fridays", 10000),
                 "Cron.getDescription should describe the schedule");
         assertTrue(waitForConsoleContains(TOOLKIT_NODE, "held-timezone: Australia/Melbourne", 10000),
                 "Cron.getTimezone should reflect the configured IANA timezone");
@@ -134,7 +134,7 @@ public class CronSupportTests extends TestBase {
 
         String body = response.text().replace(" ", "");
         assertTrue(body.contains("\"valid\":true"), "expression should validate: " + response.text());
-        assertTrue(response.text().contains("at 09:00 every day between Monday and Friday"),
+        assertTrue(response.text().contains("at 09:00 on Mondays to Fridays"),
                 "a description should be included: " + response.text());
         assertTrue(body.contains("\"timeZone\":\"Australia/Melbourne\""),
                 "the effective timezone should be echoed: " + response.text());

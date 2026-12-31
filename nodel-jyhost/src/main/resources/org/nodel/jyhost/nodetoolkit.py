@@ -219,7 +219,7 @@ class Cron:
   def getTimezone(self):
       return self.wrapper.getTimeZone()
 
-  # a human-readable description e.g. 'at 09:00 every day between Monday and Friday'
+  # a human-readable description e.g. 'at 09:00 on Mondays to Fridays'
   def getDescription(self):
       return self.wrapper.getDescription()
 

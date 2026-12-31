@@ -6,16 +6,22 @@ package org.nodel.cron;
  * file, You can obtain one at http://mozilla.org/MPL/2.0/.
  */
 
+import java.time.DayOfWeek;
+import java.time.LocalTime;
+import java.time.Month;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
+import java.time.format.TextStyle;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import java.util.function.IntFunction;
 
 import org.joda.time.DateTime;
 import org.joda.time.DateTimeZone;
 import org.nodel.Strings;
 
-import com.cronutils.descriptor.CronDescriptor;
 import com.cronutils.model.Cron;
 import com.cronutils.model.CronType;
 import com.cronutils.model.definition.CronDefinition;
@@ -116,7 +122,7 @@ public class CronExpressions {
     }
 
     /**
-     * A human-readable description of a valid expression e.g. 'at 09:00 every day between Monday and Friday'.
+     * A human-readable description of a valid expression e.g. 'at 09:00 on Mondays to Fridays'.
      * (throws IllegalArgumentException when invalid)
      */
     public static String describe(String expression) {
@@ -127,7 +133,74 @@ public class CronExpressions {
      * (as above, for an already-parsed expression)
      */
     public static String describe(CompiledExpression expression) {
-        return CronDescriptor.instance(Locale.ENGLISH).describe(expression._cron);
+        // (any names are numbers by now)
+        String[] fields = expression._cron.asString().split(" ");
+        String minute = fields[0], hour = fields[1], day = fields[2], month = fields[3];
+
+        // (a step from a single weekday goes on to 7, which is Sunday again)
+        String weekday = fields[4].replaceAll("(^|,)([1-7])/", "$1$2-7/").replaceAll("\\b0-7\\b", "0-6");
+
+        String text;
+        if (minute.matches("\\d+") && hour.matches("[\\d,]+|\\d+-\\d+")) {
+            text = (hour.contains("-") ? "every hour from " : "at ")
+                    + list(hour, 0, 23, value -> LocalTime.of(value, Integer.parseInt(minute)).toString());
+        } else {
+            text = minute.equals("*") ? "every minute" : describeNumbers("at", "minute", minute, 0, 59);
+            if (!hour.equals("*"))
+                text += " " + describeNumbers("in", "hour", hour, 0, 23);
+            else if (text.startsWith("at"))
+                text += " of every hour";
+        }
+
+        if (!day.equals("*"))
+            text += " " + describeNumbers("on", "day", day, 1, 31);
+
+        // when both are restricted, either one applies
+        if (!weekday.equals("*"))
+            text += (day.equals("*") ? " on " : " or on ")
+                    + list(weekday, 0, 6, value -> DayOfWeek.SUNDAY.plus(value).getDisplayName(TextStyle.FULL, Locale.ENGLISH) + "s");
+
+        if (!month.equals("*"))
+            text += (day.equals("*") || weekday.equals("*") ? " in " : ", in ")
+                    + list(month, 1, 12, value -> Month.of(value).getDisplayName(TextStyle.FULL, Locale.ENGLISH));
+
+        return text;
+    }
+
+    /**
+     * e.g. 'every 15 minutes', 'on day 1' or 'in hours 9 to 17'
+     */
+    private static String describeNumbers(String preposition, String unit, String field, int min, int max) {
+        // (only if the gaps are even, which they aren't for every 40 minutes or any number of days)
+        if (min == 0 && field.matches("\\*/\\d+") && (max + 1) % Integer.parseInt(field.substring(2)) == 0)
+            return "every " + field.substring(2) + " " + unit + "s";
+
+        String numbers = list(field, min, max, String::valueOf);
+        return preposition + " " + unit + (numbers.matches("\\d+") ? " " : "s ") + numbers;
+    }
+
+    /**
+     * e.g. '1-5,10' as '1 to 5 and 10', with steps spelt out e.g. '1-5/2' as '1, 3 and 5'
+     */
+    private static String list(String field, int min, int max, IntFunction<String> name) {
+        List<String> items = new ArrayList<>();
+
+        for (String item : field.split(",")) {
+            String[] step = item.split("/");
+            String[] range = step[0].equals("*") ? new String[] { "" + min, "" + max } : step[0].split("-");
+            int from = Integer.parseInt(range[0]);
+
+            if (step.length == 1) {
+                items.add(range.length == 1 ? name.apply(from) : name.apply(from) + " to " + name.apply(Integer.parseInt(range[1])));
+            } else {
+                int to = range.length == 1 ? max : Integer.parseInt(range[1]);
+                for (int value = from; value <= to; value += Integer.parseInt(step[1]))
+                    items.add(name.apply(value));
+            }
+        }
+
+        int last = items.size() - 1;
+        return last == 0 ? items.get(0) : String.join(", ", items.subList(0, last)) + " and " + items.get(last);
     }
 
     /**
@@ -221,12 +294,7 @@ public class CronExpressions {
 
         info.valid = true;
         info.timeZone = zone.getId();
-
-        try {
-            info.description = describe(cron);
-        } catch (Exception exc) {
-            // never let a description quirk break the summary
-        }
+        info.description = describe(cron);
 
         ExecutionTime executionTime = ExecutionTime.forCron(cron._cron);
 

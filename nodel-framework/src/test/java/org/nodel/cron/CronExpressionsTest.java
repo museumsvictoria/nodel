@@ -22,6 +22,7 @@ import java.util.Collections;
 import org.joda.time.DateTime;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.nodel.GitHubIssue;
 import org.nodel.cron.CronExpressions.CompiledExpression;
@@ -119,11 +120,28 @@ public class CronExpressionsTest {
 
     // human-readable descriptions
 
-    @Test
-    public void describesCommonExpressions() {
-        assertEquals("every minute", CronExpressions.describe("* * * * *"));
-        assertEquals("at 09:00 every day between Monday and Friday", CronExpressions.describe("0 9 * * 1-5"));
-        assertEquals("every 5 minutes", CronExpressions.describe("*/5 * * * *"));
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "* * * * *        | every minute",
+            "*/5 * * * *      | every 5 minutes",
+            "*/40 * * * *     | at minutes 0 and 40 of every hour",
+            "5 * * * *        | at minute 5 of every hour",
+            "0,30 */2 * * *   | at minutes 0 and 30 every 2 hours",
+            "*/15 9-17 * * *  | every 15 minutes in hours 9 to 17",
+            "30 9,17 * * *    | at 09:30 and 17:30",
+            "0 9-17 * * 1-5   | every hour from 09:00 to 17:00 on Mondays to Fridays",
+            "0 17 * * FRI     | at 17:00 on Fridays",
+            "0 9 * * SUN-THU  | at 09:00 on Sundays to Thursdays",
+            "0 9 * * */2      | at 09:00 on Sundays, Tuesdays, Thursdays and Saturdays",
+            "0 9 * * MON/2    | at 09:00 on Mondays, Wednesdays, Fridays and Sundays",
+            "0 9 * * 0-7      | at 09:00 on Sundays to Saturdays",
+            "0 9 */10 * *     | at 09:00 on days 1, 11, 21 and 31",
+            "0 9 1-5,10 * *   | at 09:00 on days 1 to 5 and 10",
+            "0 0 1 JAN *      | at 00:00 on day 1 in January",
+            "0 9 * */3 *      | at 09:00 in January, April, July and October",
+            "0 9 13 3 FRI     | at 09:00 on day 13 or on Fridays, in March" })
+    public void describesInPlainEnglish(String expression, String description) {
+        assertEquals(description, CronExpressions.describe(expression));
     }
 
     @Test
@@ -321,7 +339,7 @@ public class CronExpressionsTest {
         assertEquals("0 9 * * 1-5", info.expression);
         assertTrue(info.valid);
         assertNull(info.error);
-        assertEquals("at 09:00 every day between Monday and Friday", info.description);
+        assertEquals("at 09:00 on Mondays to Fridays", info.description);
         assertEquals("Australia/Melbourne", info.timeZone);
         assertNotNull(info.previous);
         assertNotNull(info.next);

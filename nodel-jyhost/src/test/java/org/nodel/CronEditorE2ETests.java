@@ -106,7 +106,7 @@ public class CronEditorE2ETests extends TestBase {
         assertTrue(failure == null, String.valueOf(failure));
 
         Locator feedback = page.locator(".nodel-cron-feedback").first();
-        failure = pollUntil(() -> feedback.textContent().contains("at 17:00 at Friday day"),
+        failure = pollUntil(() -> feedback.textContent().contains("at 17:00 on Fridays"),
                 10000, 250, "load-time feedback for the saved expression");
         assertTrue(failure == null, String.valueOf(failure));
     }
@@ -133,7 +133,7 @@ public class CronEditorE2ETests extends TestBase {
         // a valid expression shows the description and the next execution
         input.fill("0 9 * * 1-5");
         String failure = pollUntil(
-                () -> feedback.textContent().contains("at 09:00 every day between Monday and Friday"),
+                () -> feedback.textContent().contains("at 09:00 on Mondays to Fridays"),
                 10000, 250, "valid-expression feedback");
         assertTrue(failure == null, String.valueOf(failure));
         assertTrue(feedback.textContent().contains("next:"), "the next execution should be shown");
