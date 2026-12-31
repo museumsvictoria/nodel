@@ -29,6 +29,11 @@ public class Timers {
     private static int staticCores = Runtime.getRuntime().availableProcessors();
     
     /**
+     * How often (in millis) a timer thread wakes, however far off its next task is.
+     */
+    private final static long WAKE_INTERVAL = 60000;
+    
+    /**
      * Will have one timer class per CPU.
      */
     private static Timer[] staticTimerThreads;
@@ -42,8 +47,30 @@ public class Timers {
         staticTimerThreads = new Timer[staticCores];
 
         for (int a = 0; a < staticCores; a++)
-            staticTimerThreads[a] = new Timer("nodel_timer_" + a, true);
+            staticTimerThreads[a] = createTimerThread("nodel_timer_" + a, WAKE_INTERVAL);
     } // (static)    
+    
+    /**
+     * Creates a timer thread that wakes regularly. 'java.util.Timer' orders its tasks by the wall-clock but sleeps
+     * for a fixed duration. If the clock jumps forward (or the computer is suspended) during a long sleep, everything
+     * else on that thread would be held up for the rest of it. This is no help when the clock goes back, as every task
+     * then waits for it to catch up.
+     */
+    static Timer createTimerThread(String name, long wakeInterval) {
+        final Timer timer = new Timer(name, true);
+        
+        timer.schedule(new java.util.TimerTask() {
+            
+            @Override
+            public void run() {
+                // cancelled tasks are otherwise kept (and everything they refer to) until they fall due
+                timer.purge();
+            }
+            
+        }, wakeInterval, wakeInterval);
+        
+        return timer;
+    } // (method)
     
     /**
      * (logging)
