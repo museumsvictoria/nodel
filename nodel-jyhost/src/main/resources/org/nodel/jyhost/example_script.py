@@ -31,7 +31,7 @@ def main():
 # -->
 
 
-# <!-- example local actions and events/signals and timer
+# <!-- example local actions and events/signals, timer and schedule
 
 local_event_Clock = LocalEvent({'group': 'Examples', 'schema': {'type': 'string'}})
 
@@ -39,6 +39,8 @@ def clock_callback():
   local_event_Clock.emit(str(date_now()))
 
 clock_timer = Timer(clock_callback, 1) # an example timer
+
+weekday_cron = Cron(lambda: console.info('Good morning!'), '30 8 * * MON-FRI') # an example schedule, 08:30 on weekdays
 
 
 def local_action_PrintTodayWithMsg(arg): # actions can be created declaratively
