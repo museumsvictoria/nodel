@@ -113,8 +113,10 @@ public class ManagedCron implements Closeable {
      * delayed and never repeats '_target', even if the wall-clock steps back (lock must be held).
      */
     private ZonedDateTime followingOccurrence() {
+        // (searching from now straight away could repeat a daily run in the hour that the clock goes back)
+        ZonedDateTime following = CronExpressions.nextOccurrence(_cron, _target);
         ZonedDateTime now = now();
-        return CronExpressions.nextOccurrence(_cron, now.isAfter(_target) ? now : _target);
+        return following == null || following.isAfter(now) ? following : CronExpressions.nextOccurrence(_cron, now);
     }
 
     /**

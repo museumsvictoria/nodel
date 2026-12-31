@@ -511,7 +511,10 @@ public class ManagedCronTest {
         // Melbourne fall-back 2026-04-05: wall-clock 02:30 happens twice; one fire results
         _nowMillis = millis(ZonedDateTime.of(2026, 4, 4, 12, 0, 0, 0, MELBOURNE));
 
-        ManagedCron cron = createCron("30 2 * * *", "Australia/Melbourne", false);
+        ManagedCron cron = createCron(() -> {
+            _fires.incrementAndGet();
+            _nowMillis += 5_000;
+        }, "30 2 * * *", "Australia/Melbourne", false);
         cron.start();
 
         ZonedDateTime firstPass = ZonedDateTime.of(2026, 4, 5, 2, 30, 0, 0, MELBOURNE).withEarlierOffsetAtOverlap();
