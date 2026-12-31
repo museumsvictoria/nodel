@@ -319,6 +319,20 @@ public class ManagedCronTest {
     }
 
     @Test
+    public void fireThatIsHoursLateIsSkipped() {
+        ManagedCron cron = createCron("0 22 * * *", "Australia/Melbourne", false);
+        cron.start();
+
+        // the clock is put right, having been behind since yesterday
+        _nowMillis = millis(ZonedDateTime.of(2026, 7, 17, 7, 0, 0, 0, MELBOURNE));
+        _timers.last().task.run();
+
+        assertEquals(0, _fires.get());
+        ZonedDateTime tonight = ZonedDateTime.of(2026, 7, 17, 22, 0, 0, 0, MELBOURNE);
+        assertEquals(millis(tonight), cron.getNextExecution().getMillis());
+    }
+
+    @Test
     public void earlyWakeSleepsOutTheRemainderWithoutFiring() {
         ManagedCron cron = createCron("* * * * *", "Australia/Melbourne", false);
         cron.start();

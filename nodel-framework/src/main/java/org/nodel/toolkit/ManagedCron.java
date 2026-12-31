@@ -24,7 +24,7 @@ import org.nodel.threading.Timers;
  * A managed CRON schedule (see CronExpressions for the expression rules): a one-shot
  * ManagedTimer that is re-aimed at the next occurrence each time it fires.
  *
- * A fire that arrives late (e.g. after system suspension or heavy load) still occurs once.
+ * A fire that arrives late (e.g. after system suspension or heavy load) still occurs once, unless it is hours late.
  * Occurrences missed by then, or while the host or node was down, are never replayed.
  * If the wall-clock is set back, the schedule carries on from the new time.
  */
@@ -34,6 +34,13 @@ public class ManagedCron implements Closeable {
      * How often (in millis) to check the wall-clock while waiting, as changing it moves an occurrence closer or further away.
      */
     private final static long CLOCK_CHECK_INTERVAL = 60000;
+
+    /**
+     * How late a fire can be (in hours). Beyond that the wall-clock was probably wrong until now, as on a computer
+     * without a battery for its clock, and running last night's schedule in the morning could do harm.
+     * (the usual Linux cron has the same limit)
+     */
+    private final static int LATE_LIMIT = 3;
 
     private Object _lock = new Object();
 
@@ -176,8 +183,8 @@ public class ManagedCron implements Closeable {
                 return;
 
             ZonedDateTime now = now();
-            if (now.isBefore(_target)) {
-                // not due: the wall-clock went back, or the schedule was changed while waiting on the queue
+            if (now.isBefore(_target) || now.isAfter(_target.plusHours(LATE_LIMIT))) {
+                // the wall-clock was changed, or the schedule was while waiting on the queue
                 aimAt(CronExpressions.nextOccurrence(_cron, now));
                 return;
             }
