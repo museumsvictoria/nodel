@@ -26,6 +26,7 @@ import org.nodel.threading.Timers;
  *
  * A fire that arrives late (e.g. after system suspension or heavy load) still occurs once.
  * Occurrences missed by then, or while the host or node was down, are never replayed.
+ * If the wall-clock is set back, the schedule carries on from the new time.
  */
 public class ManagedCron implements Closeable {
 
@@ -76,6 +77,11 @@ public class ManagedCron implements Closeable {
     private volatile ZonedDateTime _target;
 
     /**
+     * What the wall-clock read (in millis) when it was last checked.
+     */
+    private volatile long _lastCheck;
+
+    /**
      * (cleared by any stop or reconfiguration made while the callback is in progress)
      */
     private boolean _reaimAfterCallback;
@@ -94,7 +100,12 @@ public class ManagedCron implements Closeable {
             @Override
             protected long getRemainingDelay() {
                 ZonedDateTime target = _target;
-                return target == null ? 0 : timeToWait(target);
+                long now = currentTimeMillis();
+                boolean wentBack = now < _lastCheck;
+                _lastCheck = now;
+
+                // (an earlier occurrence might be due once the wall-clock has gone back, so look again)
+                return target == null || wentBack ? 0 : timeToWait(target);
             }
 
         };
@@ -122,7 +133,7 @@ public class ManagedCron implements Closeable {
 
     /**
      * The first occurrence after the one in progress and after now: coalesces any missed while
-     * delayed and never repeats '_target', even if the wall-clock steps back (assumes locked).
+     * delayed and doesn't repeat '_target' if the wall-clock steps back a little (assumes locked).
      */
     private ZonedDateTime followingOccurrence() {
         // (searching from now straight away could repeat a daily run in the hour that the clock goes back)
@@ -166,8 +177,8 @@ public class ManagedCron implements Closeable {
 
             ZonedDateTime now = now();
             if (now.isBefore(_target)) {
-                // not due: the wall-clock stepped back, or the schedule was changed while waiting on the queue
-                aimAt(_target);
+                // not due: the wall-clock went back, or the schedule was changed while waiting on the queue
+                aimAt(CronExpressions.nextOccurrence(_cron, now));
                 return;
             }
 
@@ -195,6 +206,7 @@ public class ManagedCron implements Closeable {
                 return;
 
             _started = true;
+            _lastCheck = currentTimeMillis();
             aimAt(CronExpressions.nextOccurrence(_cron, now()));
         }
     }

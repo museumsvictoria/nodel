@@ -362,6 +362,37 @@ public class ManagedCronTest {
     }
 
     @Test
+    public void clockGoingFarBackDuringTheCallbackIsFollowed() {
+        ManagedCron cron = createCron(() -> _nowMillis -= 5 * 3600_000, "* * * * *", "Australia/Melbourne", false);
+        cron.start();
+        fire(cron);
+
+        _nowMillis += 60_000;
+        _timers.last().task.run();
+
+        ZonedDateTime soon = ZonedDateTime.of(2026, 7, 16, 5, 3, 0, 0, MELBOURNE);
+        assertEquals(millis(soon), cron.getNextExecution().getMillis());
+    }
+
+    @Test
+    public void clockGoingBackWhileWaitingIsFollowed() {
+        ManagedCron cron = createCron("0 9 * * *", "Australia/Melbourne", false);
+        cron.start();
+        assertEquals(17, cron.getNextExecution().getDayOfMonth());
+
+        // 10:00 becomes 08:00, so there is another 09:00 today
+        _nowMillis -= 2 * 3600_000;
+        _timers.last().task.run();
+
+        ZonedDateTime today = ZonedDateTime.of(2026, 7, 16, 9, 0, 0, 0, MELBOURNE);
+        assertEquals(millis(today), cron.getNextExecution().getMillis());
+        assertEquals(0, _fires.get());
+
+        fire(cron);
+        assertEquals(1, _fires.get());
+    }
+
+    @Test
     public void clockIsCheckedWhileWaitingWithoutUsingTheThreadPool() {
         AtomicInteger queued = new AtomicInteger();
         _whileQueued = queued::incrementAndGet;
