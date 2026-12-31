@@ -1276,50 +1276,27 @@ var convertSchemaNames = function(){
   });
 };
 
-// CRON schedule support (schema format 'cron'), shared by the node UI and custom dashboards.
-// The host owns the CRON rules ('REST/cron') so validation, descriptions and execution times
-// cannot drift between consumers. 'timezone' is optional (the host timezone applies); 'onresult'
-// receives {valid, error, description, timeZone, previous, next, upcoming} or null if unreachable.
-var describeCron = function(expression, timezone, onresult) {
-  var query = {'expression': expression};
-  if(timezone) query['timezone'] = timezone;
-  // Relative path : $.getJSON(proto+'//'+host+'/nodes/'+encodeURIComponent(node)+'/REST/cron', query, function(info) {
-  $.getJSON('REST/cron', query, function(info) {
-    onresult(info);
-  }).fail(function() {
-    onresult(null);
-  });
-};
-
-// refreshes the feedback line under a 'format: cron' input (set 'data-timezone' on the
-// input to preview against a specific IANA timezone)
+// Refreshes the feedback line under a 'format: cron' input, for the node UI and custom dashboards.
+// The host owns the CRON rules ('REST/cron'), so what is shown here cannot drift from what will run.
+// Set 'data-timezone' on the input if the schedule runs in another IANA timezone than the host's.
 var updateCronFeedback = function(ele) {
   var input = $(ele);
   var group = input.closest('.form-group');
-  var feedback = group.find('.nodel-cron-feedback').first();
-  if(!feedback.length) return;
   var expression = $.trim(input.val());
-  if(!expression) {
-    group.removeClass('has-error');
-    feedback.empty();
-    return;
-  }
-  describeCron(expression, input.data('timezone'), function(info) {
+  var show = function(info) {
     if($.trim(input.val()) !== expression) return; // superseded while in-flight
-    if(!info) { // host unreachable
-      group.removeClass('has-error');
-      feedback.empty();
-    } else if(info.valid) {
-      group.removeClass('has-error');
-      var text = info.description ? info.description : '';
+    var text = info.error || '';
+    if(info.valid) {
       // (in the timezone the schedule runs in, which can differ from the browser's)
-      if(info.next) text += (text ? ' — ' : '') + 'next: ' + moment.parseZone(info.next).format('ddd D MMM YYYY HH:mm') + ' (' + info.timeZone + ')';
-      feedback.text(text);
-    } else {
-      group.addClass('has-error');
-      feedback.text(info.error ? info.error : 'Invalid CRON expression');
+      var runs = _.map(info.upcoming, function(time) { return moment.parseZone(time).format('ddd D MMM YYYY HH:mm'); });
+      text = info.description + ' (' + info.timeZone + ')\n' + (runs.length ? 'next: ' + runs.join('\nthen: ') : 'never runs');
     }
-  });
+    group.toggleClass('has-error', !!info.error).toggleClass('has-warning', !!info.valid && !info.next);
+    group.find('.nodel-cron-feedback').text(text);
+  };
+  if(!expression) return show({});
+  // Relative path : $.getJSON(proto+'//'+host+'/nodes/'+encodeURIComponent(node)+'/REST/cron', ...
+  $.getJSON('REST/cron', {'expression': expression, 'timezone': input.data('timezone')}, show).fail(function() { show({}); });
 };
 
 // for the cron inputs within an element that were just shown or filled in, other than by typing

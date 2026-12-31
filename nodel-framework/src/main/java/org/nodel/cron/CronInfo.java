@@ -18,7 +18,7 @@ public class CronInfo {
     /**
      * The number of execution times carried by 'upcoming'.
      */
-    public final static int UPCOMING_COUNT = 5;
+    public final static int UPCOMING_COUNT = 3;
 
     @Value(name = "expression", order = 1, title = "Expression", desc = "The five-field UNIX CRON expression, as provided.", required = false)
     public String expression;

@@ -301,20 +301,14 @@ public class CronExpressions {
         ZonedDateTime now = ZonedDateTime.now(zone);
         info.previous = toDateTime(previousOccurrence(executionTime, now));
 
-        ZonedDateTime next = nextOccurrence(executionTime, now);
-        info.next = toDateTime(next);
-
-        if (next != null) {
-            DateTime[] upcoming = new DateTime[CronInfo.UPCOMING_COUNT];
-            upcoming[0] = info.next;
-
-            ZonedDateTime occurrence = next;
-            for (int i = 1; i < CronInfo.UPCOMING_COUNT && occurrence != null; i++) {
-                occurrence = nextOccurrence(executionTime, occurrence);
-                upcoming[i] = toDateTime(occurrence);
-            }
-            info.upcoming = upcoming;
+        List<DateTime> upcoming = new ArrayList<>();
+        ZonedDateTime occurrence = nextOccurrence(executionTime, now);
+        while (occurrence != null && upcoming.size() < CronInfo.UPCOMING_COUNT) {
+            upcoming.add(toDateTime(occurrence));
+            occurrence = nextOccurrence(executionTime, occurrence);
         }
+        info.next = upcoming.isEmpty() ? null : upcoming.get(0);
+        info.upcoming = upcoming.toArray(new DateTime[0]);
 
         return info;
     }

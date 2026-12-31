@@ -385,7 +385,7 @@ public class CronExpressionsTest {
 
         assertTrue(info.valid);
         assertNull(info.next);
-        assertNull(info.upcoming);
+        assertEquals(0, info.upcoming.length);
     }
 
     // java.time to JODATIME conversion

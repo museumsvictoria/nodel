@@ -105,7 +105,7 @@ public class CronEditorE2ETests extends TestBase {
         saveParameters(TECH_NODE, "{\"schedule\":\"0 17 * * FRI\"}");
         openParameters(TECH_NODE);
 
-        assertFeedback(page.locator(".nodel-params .form-group").first(), "at 17:00 on Fridays", false);
+        assertFeedback(page.locator(".nodel-params .form-group").first(), "at 17:00 on Fridays", "");
     }
 
     @Test
@@ -115,8 +115,8 @@ public class CronEditorE2ETests extends TestBase {
         page.locator(".nodel-params .panel-heading").click();
 
         Locator items = page.locator(".nodel-params .form-group");
-        assertFeedback(items.nth(0), "at 17:00 on Fridays", false);
-        assertFeedback(items.nth(1), "not in range", true);
+        assertFeedback(items.nth(0), "at 17:00 on Fridays", "");
+        assertFeedback(items.nth(1), "not in range", "has-error");
     }
 
     @Test
@@ -126,12 +126,12 @@ public class CronEditorE2ETests extends TestBase {
 
         Locator group = page.locator(".nodel-actsig .form-group").first();
         group.locator("input").fill("61 * * * *");
-        assertFeedback(group, "not in range", true);
+        assertFeedback(group, "not in range", "has-error");
 
         // somebody else calls the action, which updates the form
         APIResponse call = apiPost("/nodes/" + encode(FORMS_NODE) + "/actions/SetSchedule/call", "{\"arg\":\"0 17 * * FRI\"}");
         assertEquals(200, call.status(), "the action should be accepted");
-        assertFeedback(group, "at 17:00 on Fridays", false);
+        assertFeedback(group, "at 17:00 on Fridays", "");
     }
 
     @Test
@@ -165,12 +165,15 @@ public class CronEditorE2ETests extends TestBase {
         assertTrue(failure == null, String.valueOf(failure));
     }
 
-    private void assertFeedback(Locator group, String expected, boolean error) {
+    /**
+     * @param style 'has-error', 'has-warning' or blank
+     */
+    private void assertFeedback(Locator group, String expected, String style) {
         Locator feedback = group.locator(".nodel-cron-feedback");
         String failure = pollUntil(() -> feedback.textContent().contains(expected)
-                && group.getAttribute("class").contains("has-error") == error,
-                10000, 250, "feedback with \"" + expected + "\"" + (error ? " and error styling" : ""));
-        assertTrue(failure == null, failure + "; it shows \"" + feedback.textContent() + "\"");
+                && group.getAttribute("class").replace("form-group", "").trim().equals(style),
+                10000, 250, "feedback with \"" + expected + "\" and style \"" + style + "\"");
+        assertTrue(failure == null, failure + "; it shows \"" + feedback.textContent() + "\" with class \"" + group.getAttribute("class") + "\"");
     }
 
     /**
@@ -181,14 +184,18 @@ public class CronEditorE2ETests extends TestBase {
         Locator input = page.locator("input.nodel-cron").first();
         Locator group = input.locator("xpath=ancestor::div[contains(@class,'form-group')][1]");
 
-        // a valid expression shows the description and the next execution
+        // a valid expression shows the description and the next few executions
         input.fill("0 9 * * 1-5");
-        assertFeedback(group, "at 09:00 on Mondays to Fridays", false);
-        assertFeedback(group, " 09:00 (", false);
+        assertFeedback(group, "at 09:00 on Mondays to Fridays", "");
+        assertFeedback(group, " 09:00\nthen: ", "");
+
+        // one that can never fire says so
+        input.fill("0 9 30 2 *");
+        assertFeedback(group, "never runs", "has-warning");
 
         // an invalid expression shows the reason with error styling
         input.fill("61 * * * *");
-        assertFeedback(group, "not in range", true);
+        assertFeedback(group, "not in range", "has-error");
 
         // clearing the field clears the feedback
         Locator feedback = group.locator(".nodel-cron-feedback");
