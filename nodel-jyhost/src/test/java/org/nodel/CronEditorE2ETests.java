@@ -189,6 +189,10 @@ public class CronEditorE2ETests extends TestBase {
         assertFeedback(group, "at 09:00 on Mondays to Fridays", "");
         assertFeedback(group, " 09:00\nthen: ", "");
 
+        // the way that a dashboard's own script would set it
+        input.evaluate("input => $(input).val('0 17 * * FRI').trigger('change')");
+        assertFeedback(group, "at 17:00 on Fridays", "");
+
         // one that can never fire says so
         input.fill("0 9 30 2 *");
         assertFeedback(group, "never runs", "has-warning");

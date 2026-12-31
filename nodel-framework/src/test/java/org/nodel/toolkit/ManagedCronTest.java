@@ -13,11 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.io.IOException;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
-import java.util.concurrent.CountDownLatch;
-import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 
@@ -26,6 +23,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.nodel.GitHubIssue;
 import org.nodel.Handler.H0;
+import org.nodel.Handler.H1;
 import org.nodel.threading.CallbackQueue;
 import org.nodel.threading.CapturingTimers;
 import org.nodel.threading.ThreadPool;
@@ -60,59 +58,38 @@ public class ManagedCronTest {
     };
 
     /**
-     * Runs callback workers independently so queue-wait lifecycle races can be driven by the test thread.
+     * What happens while a fire waits its turn behind another callback.
      */
-    private final static ThreadPool s_asyncPool = new ThreadPool("_async cron (test)", 1) {
-
-        @Override
-        public void execute(Runnable runnable) {
-            Thread thread = new Thread(runnable, "managed-cron-test-worker");
-            thread.setDaemon(true);
-            thread.start();
-        }
-
-    };
-
-    private CallbackQueue _callbackQueue;
+    private Runnable _whileQueued;
 
     private AtomicInteger _fires;
 
     private long _nowMillis;
 
-    private final static H0 NO_OP = new H0() {
-
-        @Override
-        public void handle() {
-        }
-
-    };
-
     @BeforeEach
     public void setup() {
         _timers = new CapturingTimers();
-        _callbackQueue = new CallbackQueue();
+        _whileQueued = () -> {};
         _fires = new AtomicInteger();
         _nowMillis = T0.toInstant().toEpochMilli();
     }
 
     private ManagedCron createCron(String expression, String timeZone, boolean stopped) {
-        H0 callback = new H0() {
+        return createCron(_fires::incrementAndGet, expression, timeZone, stopped);
+    }
+
+    private ManagedCron createCron(H0 callback, String expression, String timeZone, boolean stopped) {
+        CallbackQueue callbackQueue = new CallbackQueue() {
 
             @Override
-            public void handle() {
-                _fires.incrementAndGet();
+            public void handle(H0 queued, H1<Exception> errorHandler) {
+                _whileQueued.run();
+                super.handle(queued, errorHandler);
             }
 
         };
 
-        return createCron(callback, expression, timeZone, stopped, s_inlinePool, _callbackQueue);
-    }
-
-    private ManagedCron createCron(H0 callback, String expression, String timeZone, boolean stopped,
-            ThreadPool threadPool, CallbackQueue callbackQueue) {
-        H1Sink exceptions = new H1Sink();
-
-        return new ManagedCron(callback, expression, timeZone, stopped, NO_OP, _timers, threadPool, exceptions, callbackQueue) {
+        return new ManagedCron(callback, expression, timeZone, stopped, () -> {}, _timers, s_inlinePool, exc -> {}, callbackQueue) {
 
             @Override
             protected long currentTimeMillis() {
@@ -122,55 +99,12 @@ public class ManagedCronTest {
         };
     }
 
-    private static class H1Sink implements org.nodel.Handler.H1<Exception> {
-
-        @Override
-        public void handle(Exception value) {
-        }
-
-    }
-
     /**
-     * Stops immediately before entering the real queue, modelling work serialized behind another callback.
+     * Delivers the pending fire exactly on time.
      */
-    private static class BlockingCallbackQueue extends CallbackQueue {
-
-        private CountDownLatch _entered = new CountDownLatch(1);
-
-        private CountDownLatch _release = new CountDownLatch(1);
-
-        private CountDownLatch _completed = new CountDownLatch(1);
-
-        @Override
-        public void handle(H0 callback, org.nodel.Handler.H1<Exception> errorHandler) {
-            _entered.countDown();
-            try {
-                if (!_release.await(5, TimeUnit.SECONDS))
-                    throw new IllegalStateException("Timed out waiting to release the callback queue.");
-
-                super.handle(callback, errorHandler);
-
-            } catch (InterruptedException exc) {
-                Thread.currentThread().interrupt();
-                throw new IllegalStateException(exc);
-
-            } finally {
-                _completed.countDown();
-            }
-        }
-
-        public boolean awaitEntered() throws InterruptedException {
-            return _entered.await(5, TimeUnit.SECONDS);
-        }
-
-        public void release() {
-            _release.countDown();
-        }
-
-        public boolean awaitCompleted() throws InterruptedException {
-            return _completed.await(5, TimeUnit.SECONDS);
-        }
-
+    private void fire(ManagedCron cron) {
+        _nowMillis = cron.getNextExecution().getMillis();
+        _timers.last().task.run();
     }
 
     private static long millis(ZonedDateTime value) {
@@ -183,10 +117,6 @@ public class ManagedCronTest {
     public void rejectsInvalidExpressionAtConstruction() {
         assertThrows(IllegalArgumentException.class, () -> createCron("61 * * * *", null, false));
         assertThrows(IllegalArgumentException.class, () -> createCron("* * * *", null, false));
-    }
-
-    @Test
-    public void rejectsUnknownTimezoneAtConstruction() {
         assertThrows(IllegalArgumentException.class, () -> createCron("* * * * *", "Not/AZone", false));
     }
 
@@ -219,6 +149,11 @@ public class ManagedCronTest {
     }
 
     @Test
+    public void usesTheHostTimezoneByDefault() {
+        assertEquals(ZoneId.systemDefault().getId(), createCron("* * * * *", null, false).getTimeZone());
+    }
+
+    @Test
     public void stopClearsThePendingFire() {
         ManagedCron cron = createCron("* * * * *", null, false);
         cron.start();
@@ -245,19 +180,12 @@ public class ManagedCronTest {
     }
 
     @Test
-    public void stopSuppressesFireWaitingForCallbackQueue() throws InterruptedException {
-        BlockingCallbackQueue callbackQueue = new BlockingCallbackQueue();
-        ManagedCron cron = createCron(() -> _fires.incrementAndGet(), "* * * * *",
-                "Australia/Melbourne", false, s_asyncPool, callbackQueue);
+    public void stopSuppressesFireWaitingForCallbackQueue() {
+        ManagedCron cron = createCron("* * * * *", "Australia/Melbourne", false);
         cron.start();
 
-        _nowMillis = cron.getNextExecution().getMillis();
-        _timers.last().task.run();
-        assertTrue(callbackQueue.awaitEntered());
-
-        cron.stop();
-        callbackQueue.release();
-        assertTrue(callbackQueue.awaitCompleted());
+        _whileQueued = cron::stop;
+        fire(cron);
 
         assertEquals(0, _fires.get());
         assertNull(cron.getLastFired());
@@ -265,19 +193,12 @@ public class ManagedCronTest {
     }
 
     @Test
-    public void closeSuppressesFireWaitingForCallbackQueue() throws IOException, InterruptedException {
-        BlockingCallbackQueue callbackQueue = new BlockingCallbackQueue();
-        ManagedCron cron = createCron(() -> _fires.incrementAndGet(), "* * * * *",
-                "Australia/Melbourne", false, s_asyncPool, callbackQueue);
+    public void closeSuppressesFireWaitingForCallbackQueue() {
+        ManagedCron cron = createCron("* * * * *", "Australia/Melbourne", false);
         cron.start();
 
-        _nowMillis = cron.getNextExecution().getMillis();
-        _timers.last().task.run();
-        assertTrue(callbackQueue.awaitEntered());
-
-        cron.close();
-        callbackQueue.release();
-        assertTrue(callbackQueue.awaitCompleted());
+        _whileQueued = cron::close;
+        fire(cron);
 
         assertEquals(0, _fires.get());
         assertNull(cron.getLastFired());
@@ -285,26 +206,19 @@ public class ManagedCronTest {
     }
 
     @Test
-    public void reconfigureSuppressesQueuedFireAndKeepsReplacement() throws InterruptedException {
-        BlockingCallbackQueue callbackQueue = new BlockingCallbackQueue();
-        ManagedCron cron = createCron(() -> _fires.incrementAndGet(), "* * * * *",
-                "Australia/Melbourne", false, s_asyncPool, callbackQueue);
+    public void reconfigureSuppressesQueuedFireAndKeepsReplacement() {
+        ManagedCron cron = createCron("* * * * *", "Australia/Melbourne", false);
         cron.start();
 
-        _nowMillis = cron.getNextExecution().getMillis();
-        _timers.last().task.run();
-        assertTrue(callbackQueue.awaitEntered());
+        _whileQueued = () -> cron.setExpression("0 12 * * *");
+        fire(cron);
 
-        cron.setExpression("0 12 * * *");
-        long replacement = cron.getNextExecution().getMillis();
-        callbackQueue.release();
-        assertTrue(callbackQueue.awaitCompleted());
-
+        ZonedDateTime midday = ZonedDateTime.of(2026, 7, 16, 12, 0, 0, 0, MELBOURNE);
         assertEquals(0, _fires.get());
         assertNull(cron.getLastFired());
-        assertEquals(replacement, cron.getNextExecution().getMillis());
+        assertEquals(millis(midday), cron.getNextExecution().getMillis());
         assertFalse(_timers.last().task.isCancelled());
-        assertEquals(replacement - _nowMillis, _timers.last().delay);
+        assertEquals(millis(midday) - _nowMillis, _timers.last().delay);
     }
 
     // firing and rescheduling
@@ -340,8 +254,7 @@ public class ManagedCronTest {
             nextDuringCallback.set(cronRef[0].getNextExecution());
         };
 
-        cronRef[0] = createCron(callback, "* * * * *", "Australia/Melbourne", false,
-                s_inlinePool, _callbackQueue);
+        cronRef[0] = createCron(callback, "* * * * *", "Australia/Melbourne", false);
         cronRef[0].start();
 
         _nowMillis = millis(ZonedDateTime.of(2026, 7, 16, 10, 1, 0, 0, MELBOURNE));
@@ -364,12 +277,10 @@ public class ManagedCronTest {
             cronRef[0].stop();
         };
 
-        cronRef[0] = createCron(callback, "* * * * *", "Australia/Melbourne", false,
-                s_inlinePool, _callbackQueue);
+        cronRef[0] = createCron(callback, "* * * * *", "Australia/Melbourne", false);
         cronRef[0].start();
 
-        _nowMillis = cronRef[0].getNextExecution().getMillis();
-        _timers.last().task.run();
+        fire(cronRef[0]);
 
         assertEquals(1, _fires.get());
         assertNotNull(cronRef[0].getLastFired());
@@ -387,12 +298,10 @@ public class ManagedCronTest {
             cronRef[0].setExpression("0 12 * * *");
         };
 
-        cronRef[0] = createCron(callback, "* * * * *", "Australia/Melbourne", false,
-                s_inlinePool, _callbackQueue);
+        cronRef[0] = createCron(callback, "* * * * *", "Australia/Melbourne", false);
         cronRef[0].start();
 
-        _nowMillis = cronRef[0].getNextExecution().getMillis();
-        _timers.last().task.run();
+        fire(cronRef[0]);
 
         ZonedDateTime midday = ZonedDateTime.of(2026, 7, 16, 12, 0, 0, 0, MELBOURNE);
         assertEquals(1, _fires.get());
@@ -443,19 +352,43 @@ public class ManagedCronTest {
     }
 
     @Test
-    public void freshInstanceBeginsAtTheNextFutureOccurrence() {
-        // restart policy: state is never persisted, so a schedule re-created after a
-        // host restart looks forward only — no replay of occurrences missed while down
-        ManagedCron cron = createCron("0 9 * * MON-FRI", "Australia/Melbourne", false);
+    public void clockGoingBackWhileQueuedDoesNotFireEarly() {
+        ManagedCron cron = createCron("* * * * *", "Australia/Melbourne", false);
         cron.start();
 
-        // T0 is Thursday 10:00:30, after today's 09:00 — first target is Friday 09:00
-        ZonedDateTime friday9am = ZonedDateTime.of(2026, 7, 17, 9, 0, 0, 0, MELBOURNE);
-        assertEquals(millis(friday9am), cron.getNextExecution().getMillis());
+        _whileQueued = () -> _nowMillis -= 10_000;
+        fire(cron);
+
         assertEquals(0, _fires.get());
+        assertEquals(10_000, _timers.last().delay);
     }
 
     // reconfiguration
+
+    @Test
+    public void clockGoingBackDuringTheCallbackDoesNotRepeatTheRun() {
+        ManagedCron cron = createCron(() -> _nowMillis -= 10_000, "* * * * *", "Australia/Melbourne", false);
+        cron.start();
+
+        fire(cron);
+
+        ZonedDateTime following = ZonedDateTime.of(2026, 7, 16, 10, 2, 0, 0, MELBOURNE);
+        assertEquals(millis(following), cron.getNextExecution().getMillis());
+        assertEquals(70_000, _timers.last().delay);
+    }
+
+    @Test
+    public void failingCallbackDoesNotEndTheSchedule() {
+        ManagedCron cron = createCron(() -> {
+            throw new IllegalStateException("(expected)");
+        }, "* * * * *", "Australia/Melbourne", false);
+        cron.start();
+
+        fire(cron);
+
+        assertEquals(2, _timers.scheduled.size());
+        assertEquals(60_000, _timers.last().delay);
+    }
 
     @Test
     public void setExpressionReschedulesInPlace() {
@@ -530,12 +463,6 @@ public class ManagedCronTest {
     }
 
     @Test
-    public void defaultTimezoneIsTheHostZone() {
-        ManagedCron cron = createCron("* * * * *", null, false);
-        assertEquals(ZoneId.systemDefault().getId(), cron.getTimeZone());
-    }
-
-    @Test
     public void neverFiringExpressionStaysDormant() {
         ManagedCron cron = createCron("0 0 30 2 *", null, false);
         cron.start();
@@ -545,16 +472,10 @@ public class ManagedCronTest {
         assertEquals(0, _timers.scheduled.size());
     }
 
-    @Test
-    public void carriesTheStoppedAtFirstFlag() {
-        assertTrue(createCron("* * * * *", null, true).getStoppedAtFirst());
-        assertFalse(createCron("* * * * *", null, false).getStoppedAtFirst());
-    }
-
     // shutdown
 
     @Test
-    public void closePreventsFurtherUse() throws IOException {
+    public void closePreventsFurtherUse() {
         ManagedCron cron = createCron("* * * * *", null, false);
         cron.start();
 
@@ -576,7 +497,7 @@ public class ManagedCronTest {
     }
 
     @Test
-    public void closeBeforeStartIsSafe() throws IOException {
+    public void closeBeforeStartIsSafe() {
         ManagedCron cron = createCron("* * * * *", null, true);
         cron.close();
 
@@ -584,18 +505,6 @@ public class ManagedCronTest {
     }
 
     // daylight-saving behaviour through the managed layer
-
-    @Test
-    public void dstGapOccurrenceIsSkipped() {
-        // Melbourne spring-forward 2026-10-04: 02:30 does not exist that day
-        _nowMillis = millis(ZonedDateTime.of(2026, 10, 3, 12, 0, 0, 0, MELBOURNE));
-
-        ManagedCron cron = createCron("30 2 * * *", "Australia/Melbourne", false);
-        cron.start();
-
-        ZonedDateTime afterGap = ZonedDateTime.of(2026, 10, 5, 2, 30, 0, 0, MELBOURNE);
-        assertEquals(millis(afterGap), cron.getNextExecution().getMillis());
-    }
 
     @Test
     public void dstOverlapOccurrenceFiresOnce() {

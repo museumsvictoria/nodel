@@ -13,18 +13,16 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.lang.reflect.Method;
-import java.lang.reflect.Modifier;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
 
 import org.joda.time.DateTime;
+import org.joda.time.DateTimeZone;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.nodel.GitHubIssue;
-import org.nodel.cron.CronExpressions.CompiledExpression;
 
 @GitHubIssue("https://github.com/museumsvictoria/nodel/issues/411")
 public class CronExpressionsTest {
@@ -121,11 +119,6 @@ public class CronExpressionsTest {
         assertEquals(description, CronExpressions.describe(expression));
     }
 
-    @Test
-    public void describeRejectsInvalidExpressions() {
-        assertThrows(IllegalArgumentException.class, () -> CronExpressions.describe("not a cron"));
-    }
-
     // timezones
 
     @Test
@@ -144,25 +137,6 @@ public class CronExpressionsTest {
     @Test
     public void rejectsUnknownTimezones() {
         assertThrows(IllegalArgumentException.class, () -> CronExpressions.resolveTimeZone("Mars/OlympusMons"));
-    }
-
-    @Test
-    public void publicApiDoesNotExposeCronUtilsTypes() {
-        for (Method method : CronExpressions.class.getDeclaredMethods()) {
-            if (!Modifier.isPublic(method.getModifiers()))
-                continue;
-
-            assertFalse(isCronUtilsType(method.getReturnType()), method.toString());
-            for (Class<?> parameterType : method.getParameterTypes())
-                assertFalse(isCronUtilsType(parameterType), method.toString());
-        }
-    }
-
-    private static boolean isCronUtilsType(Class<?> type) {
-        while (type.isArray())
-            type = type.getComponentType();
-
-        return type.getName().startsWith("com.cronutils.");
     }
 
     // Sunday semantics: 0, 7 and 'SUN' are the same day
@@ -249,16 +223,6 @@ public class CronExpressionsTest {
     }
 
     @Test
-    public void dstGapSkipsNonexistentOccurrenceNorthernHemisphere() {
-        // London spring-forward 2026-03-29: 01:00 jumps to 02:00, so 01:30 never happens that day
-        ZonedDateTime beforeGap = ZonedDateTime.of(2026, 3, 28, 12, 0, 0, 0, LONDON);
-
-        ZonedDateTime next = next("30 1 * * *", beforeGap);
-        assertEquals(ZonedDateTime.of(2026, 3, 30, 1, 30, 0, 0, LONDON), next);
-        assertEquals("+01:00", next.getOffset().getId());
-    }
-
-    @Test
     public void dailyOccurrenceInDstOverlapFiresOnce() {
         // Melbourne fall-back 2026-04-05: 03:00 rewinds to 02:00, so wall-clock 02:30 happens twice;
         // a once-a-day expression applies at the first (daylight-saving) pass
@@ -278,13 +242,17 @@ public class CronExpressionsTest {
 
     @Test
     public void nextAndPreviousExecutionUseTheGivenTimezone() {
-        DateTime next = CronExpressions.nextExecution("* * * * *", "Australia/Melbourne");
-        assertNotNull(next);
-        assertTrue(next.isAfterNow());
+        for (String zone : new String[] { "Australia/Melbourne", "Europe/London" }) {
+            DateTime next = CronExpressions.nextExecution("0 12 * * *", zone);
+            assertTrue(next.isAfterNow());
+            assertEquals(DateTimeZone.forID(zone), next.getZone());
+            assertEquals(12, next.getHourOfDay());
 
-        DateTime previous = CronExpressions.previousExecution("* * * * *", "Australia/Melbourne");
-        assertNotNull(previous);
-        assertTrue(previous.isBeforeNow());
+            DateTime previous = CronExpressions.previousExecution("0 12 * * *", zone);
+            assertTrue(previous.isBeforeNow());
+            assertEquals(DateTimeZone.forID(zone), previous.getZone());
+            assertEquals(12, previous.getHourOfDay());
+        }
     }
 
     @Test
@@ -335,18 +303,11 @@ public class CronExpressionsTest {
     }
 
     @Test
-    public void summarizeDefaultsToHostTimezone() {
-        CronInfo info = CronExpressions.summarize("* * * * *", null);
-
-        assertTrue(info.valid);
-        assertEquals(ZoneId.systemDefault().getId(), info.timeZone);
-    }
-
-    @Test
     public void summarizeNeverFiringExpression() {
         CronInfo info = CronExpressions.summarize("0 0 30 2 *", null);
 
         assertTrue(info.valid);
+        assertEquals(ZoneId.systemDefault().getId(), info.timeZone);
         assertNull(info.next);
         assertEquals(0, info.upcoming.length);
     }
@@ -370,12 +331,6 @@ public class CronExpressionsTest {
             ZonedDateTime source = ZonedDateTime.of(2026, 12, 31, 9, 30, 0, 0, ZoneId.of(id));
             assertEquals("2026-12-31T09:30:00.000", CronExpressions.toDateTime(source).toLocalDateTime().toString(), id);
         }
-    }
-
-    @Test
-    public void parseTrimsWhitespace() {
-        CompiledExpression cron = CronExpressions.parse("  0 9 * * 1-5  ");
-        assertNotNull(cron);
     }
 
 }

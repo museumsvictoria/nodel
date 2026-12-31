@@ -88,4 +88,23 @@ class ManagedToolkitTest {
             assertEquals(expectedName, event.getEvent().getReducedName());
         }
     }
+
+    @DisplayName("CRON schedules start, hold and stop with the toolkit")
+    @Test
+    void testCronLifecycle() {
+        ManagedCron cron = managedToolkit.createCron(() -> {}, "* * * * *", null, false);
+        ManagedCron held = managedToolkit.createCron(() -> {}, "* * * * *", null, true);
+        assertFalse(cron.isStarted());
+
+        managedToolkit.enable();
+        assertTrue(cron.isStarted());
+        assertFalse(held.isStarted());
+
+        ManagedCron createdLater = managedToolkit.createCron(() -> {}, "* * * * *", null, false);
+        assertTrue(createdLater.isStarted());
+
+        managedToolkit.shutdown();
+        assertFalse(cron.isStarted());
+        assertFalse(createdLater.isStarted());
+    }
 }
