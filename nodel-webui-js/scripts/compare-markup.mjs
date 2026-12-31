@@ -297,7 +297,16 @@ async function runLoaderTransform(xmlPath) {
     }
   }
 
-  dom.window.fetch = localFetch;
+  dom.window.XMLHttpRequest = class {
+    open(method, url) { this.url = url; }
+    overrideMimeType() {}
+    async send() {
+      var response = await localFetch(this.url);
+      this.status = response.status;
+      this.responseText = await response.text();
+      this.onload();
+    }
+  };
   dom.window.console = { log: function() {}, error: function() {}, warn: function() {}, info: function() {} };
   dom.window.NODEL_LEGACY_REVEAL_GATED = false;
   dom.window.NODEL_LEGACY_TARGET = path.relative(SRC_DIR, xmlPath).replace(/\\/g, '/');

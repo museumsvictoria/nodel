@@ -418,4 +418,18 @@ public class LegacyXmlServingTests extends TestBase {
         assertTrue(page.locator("body").textContent().contains("Unable to load the requested XML page"),
                 "empty xml selector is invalid, not an absent selector");
     }
+
+    @Test void pagesOpenInBrowsersWithoutFetchOrUrlSearchParams() {
+        // Both are missing before Chrome/WebView 51 and Safari 10.3, which some wall panels still run.
+        page.addInitScript("delete window.fetch; delete URL.prototype.searchParams;");
+        page.navigate(BASE_URL + "/");
+        page.waitForSelector(".nodel-locals");
+        assertEquals(BASE_URL + "/locals.xml#Locals", page.url());
+        page.navigate(nodeUrl() + "?keep=yes#Main");
+        page.waitForSelector("[data-action='testAction']");
+        assertEquals("Same URL café", page.textContent(".page h4"));
+        assertEquals(nodeUrl() + "index.xml?keep=yes#Main", page.url());
+        page.navigate(BASE_URL + "/nodes/" + getReducedName(DEFAULT_NODE) + "/");
+        page.waitForSelector(".nodel-actsig");
+    }
 }

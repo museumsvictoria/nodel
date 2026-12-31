@@ -29,14 +29,19 @@ async function render(xml, options = {}) {
   window.NODEL_LEGACY_TARGET = options.target || null;
   window.NODEL_LEGACY_REVEAL_GATED = false;
   const requests = [];
-  window.fetch = async function(url) {
-    requests.push(url);
-    if (options.missingIndex && new URL(url, window.location.href).pathname.endsWith('/index.xml')) {
-      return { ok: false, status: 404 };
+  // Wall panels can run browsers from before fetch and URL.searchParams existed.
+  delete window.fetch;
+  delete window.URL;
+  window.XMLHttpRequest = class {
+    open(method, url) { this.url = url; }
+    overrideMimeType() {}
+    send() {
+      requests.push(this.url);
+      this.status = 200;
+      this.responseText = this.url !== 'v1/index.xsl' ? xml :
+        '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0"/>';
+      queueMicrotask(() => this.onload());
     }
-    const text = url !== 'v1/index.xsl' ? xml :
-      '<xsl:stylesheet xmlns:xsl="http://www.w3.org/1999/XSL/Transform" version="1.0"/>';
-    return { ok: true, status: 200, text: async () => text };
   };
   window.eval(loaderSource);
   await completed;
