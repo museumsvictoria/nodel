@@ -1212,8 +1212,7 @@ var makeTemplate = function(ele, schema, tmpls){
   var linkAndResolve = function(data){
     tmpl.link(ele, data);
     $(ele).find('.base').addClass('bound');
-    // surface validation and schedule feedback for pre-filled cron fields
-    $(ele).find('input.nodel-cron').each(function () { updateCronFeedback(this); });
+    refreshCronFeedback(ele);
     d.resolve();
   };
   if(!(_.isUndefined($(ele).data('source'))) && ($(ele).data('source').charAt(0) != '/')){
@@ -1310,8 +1309,10 @@ var updateCronFeedback = function(ele) {
   }
   describeCron(expression, input.data('timezone'), function(info) {
     if($.trim(input.val()) !== expression) return; // superseded while in-flight
-    if(!info) return; // host unreachable; leave feedback as-is
-    if(info.valid) {
+    if(!info) { // host unreachable
+      group.removeClass('has-error');
+      feedback.empty();
+    } else if(info.valid) {
       group.removeClass('has-error');
       var text = info.description ? info.description : '';
       if(info.next) text += (text ? ' — ' : '') + 'next: ' + nicetime(info.next);
@@ -1321,6 +1322,11 @@ var updateCronFeedback = function(ele) {
       feedback.text(info.error ? info.error : 'Invalid CRON expression');
     }
   });
+};
+
+// for the cron inputs within an element that were just shown or filled in, other than by typing
+var refreshCronFeedback = function(ele) {
+  $(ele).find('input.nodel-cron').each(function() { updateCronFeedback(this); });
 };
 
 var setEvents = function(){
@@ -2607,6 +2613,7 @@ var setEvents = function(){
           $.observable($.view(base).data).setProperty('_$visible', true);
         }
       }
+      refreshCronFeedback(this);
     }
   });
   $('body').on('hide.bs.collapse', '[class*="nodel-"] .panel-collapse', function(e){
@@ -3566,6 +3573,7 @@ var process_form = function(log){
   });
   $.each(eles, function (i, ele) {
     setProps($.view($(ele).find('.base')).data, {'arg':log.arg});
+    refreshCronFeedback(ele);
     if(!log.ani) {
       var col = log.type == 'action' ? colours['success'] : colours['danger'];
       var def = colours['default'];

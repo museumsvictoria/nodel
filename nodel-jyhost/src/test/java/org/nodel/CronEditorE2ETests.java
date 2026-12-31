@@ -24,6 +24,8 @@ public class CronEditorE2ETests extends TestBase {
 
     private static final String DASH_NODE = "Cron Dashboard Test";
 
+    private static final String FORMS_NODE = "Cron Forms Test";
+
     /**
      * (the schema shape the retired scheduler recipes used)
      */
@@ -33,6 +35,20 @@ public class CronEditorE2ETests extends TestBase {
         "\n" +
         "def main():\n" +
         "    console.info('Cron editor test started')\n";
+
+    /**
+     * Saved schedules in a list, and one in an action that others can call.
+     */
+    private static final String FORMS_SCRIPT =
+        "param_schedules = Parameter({'title': 'Schedules', 'schema': {'type': 'array', 'items': {'type': 'object',\n" +
+        "    'properties': {'cron': {'type': 'string', 'format': 'cron'}}}}})\n" +
+        "\n" +
+        "@local_action({'schema': {'type': 'string', 'format': 'cron'}})\n" +
+        "def SetSchedule(arg):\n" +
+        "    console.info('schedule set')\n" +
+        "\n" +
+        "def main():\n" +
+        "    console.info('Cron forms test started')\n";
 
     /**
      * A minimal Frontend/Mk2-style dashboard: node-local content that pulls the shared
@@ -58,6 +74,7 @@ public class CronEditorE2ETests extends TestBase {
 
         assumeTrue(createTestNode(TECH_NODE, CRON_PARAM_SCRIPT), "technical-UI test node must initialise");
         assumeTrue(createTestNode(DASH_NODE, CRON_PARAM_SCRIPT), "dashboard test node must initialise");
+        assumeTrue(createTestNode(FORMS_NODE, FORMS_SCRIPT), "forms test node must initialise");
 
         APIResponse response = uploadNodeFile(DASH_NODE, "content/index.xml", DASHBOARD_XML);
         assertEquals(200, response.status(), "content/index.xml upload should return 200");
@@ -67,22 +84,13 @@ public class CronEditorE2ETests extends TestBase {
     public static void teardown() {
         deleteTestNode(TECH_NODE);
         deleteTestNode(DASH_NODE);
+        deleteTestNode(FORMS_NODE);
         closeBrowser();
     }
 
     @Test
     public void testCronEditorInTechnicalUi() {
-        recreatePage();
-        navigateToNode(TECH_NODE);
-
-        // the parameters form lives on the 'Config' page. The page-switch handler is
-        // wired only once node data has loaded, so keep clicking until it takes effect.
-        Locator configNav = page.locator("[data-nav=Config]").first();
-        String failure = pollUntil(() -> {
-            configNav.click();
-            return page.locator("input.nodel-cron").first().isVisible();
-        }, 30000, 500, "the 'Config' page to present the cron editor");
-        assertTrue(failure == null, String.valueOf(failure));
+        openParameters(TECH_NODE);
 
         exerciseCronEditor();
     }
@@ -91,24 +99,36 @@ public class CronEditorE2ETests extends TestBase {
     public void testSavedExpressionFeedbackShowsOnLoad() {
         // a saved expression must show its feedback (or its error) as soon as the form
         // is populated, without waiting for the user to touch the field
-        APIResponse save = apiPost("/nodes/" + encode(TECH_NODE) + "/params/save",
-                "{\"schedule\":\"0 17 * * FRI\"}");
-        assertEquals(200, save.status(), "params/save should be accepted");
+        saveParameters(TECH_NODE, "{\"schedule\":\"0 17 * * FRI\"}");
+        openParameters(TECH_NODE);
 
+        assertFeedback(page.locator(".nodel-params .form-group").first(), "at 17:00 on Fridays", false);
+    }
+
+    @Test
+    public void testSavedListItemsShowFeedback() {
+        saveParameters(FORMS_NODE, "{\"schedules\":[{\"cron\":\"0 17 * * FRI\"},{\"cron\":\"61 * * * *\"}]}");
+        openParameters(FORMS_NODE);
+        page.locator(".nodel-params .panel-heading").click();
+
+        Locator items = page.locator(".nodel-params .form-group");
+        assertFeedback(items.nth(0), "at 17:00 on Fridays", false);
+        assertFeedback(items.nth(1), "not in range", true);
+    }
+
+    @Test
+    public void testFeedbackFollowsAnOutsideUpdate() {
         recreatePage();
-        navigateToNode(TECH_NODE);
+        navigateToNode(FORMS_NODE);
 
-        Locator configNav = page.locator("[data-nav=Config]").first();
-        String failure = pollUntil(() -> {
-            configNav.click();
-            return page.locator("input.nodel-cron").first().isVisible();
-        }, 30000, 500, "the 'Config' page to present the cron editor");
-        assertTrue(failure == null, String.valueOf(failure));
+        Locator group = page.locator(".nodel-actsig .form-group").first();
+        group.locator("input").fill("61 * * * *");
+        assertFeedback(group, "not in range", true);
 
-        Locator feedback = page.locator(".nodel-cron-feedback").first();
-        failure = pollUntil(() -> feedback.textContent().contains("at 17:00 on Fridays"),
-                10000, 250, "load-time feedback for the saved expression");
-        assertTrue(failure == null, String.valueOf(failure));
+        // somebody else calls the action, which updates the form
+        APIResponse call = apiPost("/nodes/" + encode(FORMS_NODE) + "/actions/SetSchedule/call", "{\"arg\":\"0 17 * * FRI\"}");
+        assertEquals(200, call.status(), "the action should be accepted");
+        assertFeedback(group, "at 17:00 on Fridays", false);
     }
 
     @Test
@@ -121,6 +141,35 @@ public class CronEditorE2ETests extends TestBase {
         exerciseCronEditor();
     }
 
+    private void saveParameters(String nodeName, String json) {
+        APIResponse save = apiPost("/nodes/" + encode(nodeName) + "/params/save", json);
+        assertEquals(200, save.status(), "params/save should be accepted");
+    }
+
+    /**
+     * Opens the 'Config' page, where the parameters form lives. The page-switch handler is
+     * wired only once node data has loaded, so this keeps clicking until it takes effect.
+     */
+    private void openParameters(String nodeName) {
+        recreatePage();
+        navigateToNode(nodeName);
+
+        Locator configNav = page.locator("[data-nav=Config]").first();
+        String failure = pollUntil(() -> {
+            configNav.click();
+            return page.locator(".nodel-params .base.bound").isVisible();
+        }, 30000, 500, "the 'Config' page to present the parameters");
+        assertTrue(failure == null, String.valueOf(failure));
+    }
+
+    private void assertFeedback(Locator group, String expected, boolean error) {
+        Locator feedback = group.locator(".nodel-cron-feedback");
+        String failure = pollUntil(() -> feedback.textContent().contains(expected)
+                && group.getAttribute("class").contains("has-error") == error,
+                10000, 250, "feedback with \"" + expected + "\"" + (error ? " and error styling" : ""));
+        assertTrue(failure == null, failure + "; it shows \"" + feedback.textContent() + "\"");
+    }
+
     /**
      * Types valid and invalid expressions and asserts the live feedback both ways.
      */
@@ -128,28 +177,20 @@ public class CronEditorE2ETests extends TestBase {
         waitForElement("input.nodel-cron");
         Locator input = page.locator("input.nodel-cron").first();
         Locator group = input.locator("xpath=ancestor::div[contains(@class,'form-group')][1]");
-        Locator feedback = group.locator(".nodel-cron-feedback").first();
 
         // a valid expression shows the description and the next execution
         input.fill("0 9 * * 1-5");
-        String failure = pollUntil(
-                () -> feedback.textContent().contains("at 09:00 on Mondays to Fridays"),
-                10000, 250, "valid-expression feedback");
-        assertTrue(failure == null, String.valueOf(failure));
-        assertTrue(feedback.textContent().contains("next:"), "the next execution should be shown");
-        assertTrue(!group.getAttribute("class").contains("has-error"), "no error styling for a valid expression");
+        assertFeedback(group, "at 09:00 on Mondays to Fridays", false);
+        assertFeedback(group, "next:", false);
 
         // an invalid expression shows the reason with error styling
         input.fill("61 * * * *");
-        failure = pollUntil(
-                () -> feedback.textContent().contains("not in range")
-                        && group.getAttribute("class").contains("has-error"),
-                10000, 250, "invalid-expression feedback");
-        assertTrue(failure == null, String.valueOf(failure));
+        assertFeedback(group, "not in range", true);
 
         // clearing the field clears the feedback
+        Locator feedback = group.locator(".nodel-cron-feedback");
         input.fill("");
-        failure = pollUntil(
+        String failure = pollUntil(
                 () -> feedback.textContent().trim().isEmpty()
                         && !group.getAttribute("class").contains("has-error"),
                 10000, 250, "feedback to clear");
