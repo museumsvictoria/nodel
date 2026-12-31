@@ -1206,24 +1206,20 @@ var makeTemplate = function(ele, schema, tmpls){
   //console.log(generatedTemplate);
   $.views.settings.delimiters("{{", "}}");
   var tmpl = $.templates(generatedTemplate);
+  var linkAndResolve = function(data){
+    tmpl.link(ele, data);
+    $(ele).find('.base').addClass('bound');
+    refreshCronFeedback(ele);
+    d.resolve();
+  };
   if(!(_.isUndefined($(ele).data('source'))) && ($(ele).data('source').charAt(0) != '/')){
     // Relative path : $.getJSON(proto+'//'+host+'/nodes/'+encodeURIComponent(node)+'/REST/'+$(ele).data('source'), function(data) {
-    $.getJSON('REST/'+$(ele).data('source'), function(data) {
-      tmpl.link(ele, data);
-      $(ele).find('.base').addClass('bound');
-      d.resolve();
-    });
+    $.getJSON('REST/'+$(ele).data('source'), linkAndResolve);
   } else if(!(_.isUndefined($(ele).data('source'))) && ($(ele).data('source').charAt(0) == '/')){
     // Relative path : $.getJSON(proto+'//'+host+'/nodes/'+encodeURIComponent(node)+'/REST'+$(ele).data('source'), function(data) {
-    $.getJSON('REST'+$(ele).data('source'), function(data) {
-      tmpl.link(ele, data);
-      $(ele).find('.base').addClass('bound');
-      d.resolve();
-    }); 
+    $.getJSON('REST'+$(ele).data('source'), linkAndResolve);
   } else {
-    tmpl.link(ele, {});
-    $(ele).find('.base').addClass('bound');
-    d.resolve();
+    linkAndResolve({});
   }
   return d.promise();
 };
@@ -1280,7 +1276,42 @@ var convertSchemaNames = function(){
   });
 };
 
+// Refreshes the feedback line under a 'format: cron' input.
+// Set 'data-timezone' on the input if the schedule runs in another IANA timezone than the host's.
+var updateCronFeedback = function(ele) {
+  var input = $(ele);
+  var group = input.closest('.form-group');
+  var expression = $.trim(input.val());
+  var asked = _.uniqueId();
+  input.data('cronasked', asked);
+  var show = function(info) {
+    if(input.data('cronasked') !== asked) return; // superseded while in-flight
+    var when = 'never runs';
+    if(info.next) {
+      var next = moment.parseZone(info.next);
+      when = 'next: ' + next.format('ddd D MMM HH:mm');
+      // the schedule can run in another timezone than the browser's
+      if(next.utcOffset() !== moment(info.next).utcOffset()) when += ' (' + info.timeZone + ')';
+    }
+    var runs = _.map(info.upcoming, function(time) { return moment.parseZone(time).format('ddd D MMM YYYY HH:mm'); });
+    group.toggleClass('has-error', !!info.error).toggleClass('has-warning', !!info.valid && !info.next);
+    group.find('.nodel-cron-feedback').text(info.valid ? info.description + ', ' + when : info.error || '').attr('title', runs.join('\n'));
+  };
+  if(!expression) return show({});
+  // Relative path : $.getJSON(proto+'//'+host+'/nodes/'+encodeURIComponent(node)+'/REST/cron', ...
+  $.getJSON('REST/cron', {'expression': expression, 'timezone': input.attr('data-timezone')}, show).fail(function() { show({}); });
+};
+
+var refreshCronFeedback = function(ele) {
+  $(ele).find('input.nodel-cron').each(function() { updateCronFeedback(this); });
+};
+
 var setEvents = function(){
+  $('body').on('input change', 'input.nodel-cron', function () {
+    var ele = this;
+    clearTimeout($(ele).data('crontimer'));
+    $(ele).data('crontimer', setTimeout(function() { updateCronFeedback(ele); }, 300));
+  });
   $(window).on('resize', function () {
     updatepadding();
   });
@@ -2557,6 +2588,7 @@ var setEvents = function(){
           $.observable($.view(base).data).setProperty('_$visible', true);
         }
       }
+      refreshCronFeedback(this);
     }
   });
   $('body').on('hide.bs.collapse', '[class*="nodel-"] .panel-collapse', function(e){
@@ -3516,6 +3548,7 @@ var process_form = function(log){
   });
   $.each(eles, function (i, ele) {
     setProps($.view($(ele).find('.base')).data, {'arg':log.arg});
+    refreshCronFeedback(ele);
     if(!log.ani) {
       var col = log.type == 'action' ? colours['success'] : colours['danger'];
       var def = colours['default'];

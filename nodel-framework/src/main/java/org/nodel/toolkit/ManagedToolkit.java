@@ -119,6 +119,11 @@ public class ManagedToolkit {
      * ('exceptionHandler' with context)
      */
     private H1<Exception> _timerExceptionHandler = createExceptionHandlerWithContext("timer");
+
+    /**
+     * ('exceptionHandler' with context)
+     */
+    private H1<Exception> _cronExceptionHandler = createExceptionHandlerWithContext("cron");
     
     /**
      * ('exceptionHandler' with context)
@@ -175,6 +180,11 @@ public class ManagedToolkit {
      * All the managed timers.
      */
     private Set<ManagedTimer> _timers = new HashSet<ManagedTimer>();
+
+    /**
+     * All the managed CRON schedules.
+     */
+    private Set<ManagedCron> _crons = new HashSet<ManagedCron>();
     
     /**
      * Holds all the TCP connections
@@ -367,6 +377,42 @@ public class ManagedToolkit {
                 Stream.safeClose(timer);
             }
             _timers.clear();
+        }
+    }
+
+    /**
+     * Creates a managed CRON schedule (see ManagedCron).
+     * (throws IllegalArgumentException on an invalid expression or timezone)
+     */
+    public ManagedCron createCron(H0 func, String expression, String timeZone, boolean stopped) {
+        synchronized (_lock) {
+            if (_closed)
+                throw new IllegalStateException("Node is closed.");
+
+            // create a schedule (will be stopped)
+            ManagedCron cron = new ManagedCron(func, expression, timeZone, stopped, _threadStateHandler, s_timers, s_threadPool, _cronExceptionHandler, _callbackQueue);
+
+            _crons.add(cron);
+
+            // if created after normal init, start (if no 'stopped' flag)
+            if (_enabled && !stopped)
+                cron.start();
+
+            // otherwise .start() will be called from 'enable'
+
+            return cron;
+        }
+    }
+
+    /**
+     * Safely clears all created CRON schedules.
+     */
+    public void releaseCrons() {
+        synchronized (_lock) {
+            for (ManagedCron cron : _crons) {
+                Stream.safeClose(cron);
+            }
+            _crons.clear();
         }
     }
     
@@ -928,6 +974,12 @@ public class ManagedToolkit {
                 }
             }
 
+            for (ManagedCron cron : _crons) {
+                // start only those that haven't opted out
+                if (!cron.getStoppedAtFirst())
+                    cron.start();
+            }
+
             for (ManagedTCP tcp : _tcpConnections) {
                 tcp.start();
             }
@@ -1013,6 +1065,8 @@ public class ManagedToolkit {
             releaseCalls();
             
             releaseTimers();
+            
+            releaseCrons();
             
             releaseTCPs();
             

@@ -46,6 +46,12 @@ dependencies {
     implementation 'joda-time:joda-time:2.14.0'
     implementation 'org.slf4j:slf4j-api:1.7.10'
 
+    // CRON features
+    // (asks for slf4j-api 2.x, which ignores the host's 1.7-style binding, so nothing would be logged)
+    implementation('com.cronutils:cron-utils:9.2.1') {
+        exclude group: 'org.slf4j', module: 'slf4j-api'
+    }
+
     // SSH features
     implementation group: 'com.jcraft', name: 'jsch', version: '0.1.55'
 

@@ -108,6 +108,12 @@ public class ManagedTimer implements Closeable {
                     synchronized (_lock) {
                         if (_shutdown || _self.isCancelled())
                             return;
+                        
+                        long remaining = getRemainingDelay();
+                        if (remaining > 0) {
+                            _timerThread.schedule(_self, remaining);
+                            return;
+                        }
                     }
                     
                     // callback can block so execute on a threadpool
@@ -148,6 +154,14 @@ public class ManagedTimer implements Closeable {
             
             // if interval and delay are zero, the timer will not be active
         }
+    }
+    
+    /**
+     * How much longer to wait (in millis) once a delay has passed, for a subclass that can't tell beforehand.
+     * (called on the timer thread)
+     */
+    protected long getRemainingDelay() {
+        return 0;
     }
     
     /**
