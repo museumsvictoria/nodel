@@ -87,6 +87,10 @@ public class CronExpressions {
 
         } catch (IllegalArgumentException exc) {
             throw new IllegalArgumentException("Invalid CRON expression - " + friendlyMessage(exc), exc);
+
+        } catch (IndexOutOfBoundsException exc) {
+            // (from cron-utils when a range has an unfinished step, e.g. '9-17/')
+            throw new IllegalArgumentException("Invalid CRON expression - a step is missing after '/'.", exc);
         }
     }
 
@@ -306,8 +310,8 @@ public class CronExpressions {
 
         // e.g. "Failed to parse cron expression. Value 60 not in range [0, 59]"
         return message.replace("Failed to parse cron expression. ", "")
-                      .replace("cron expression contains", "expression contains")
-                      .replace("Cron expression contains", "expression contains");
+                      .replace("Cron expression contains", "expression contains")
+                      .replace("we expect one of [5]", "needs 5");
     }
 
 }

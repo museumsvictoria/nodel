@@ -72,6 +72,8 @@ public class CronExpressionsTest {
             "a b c d e",
             "*/0 * * * *",
             "1-5-7 * * * *",
+            "0 9-17/ * * *",
+            "0 9-/ * * *",
             "0 9 * * FRI-MON",
             "SUN-5 * * * *",
             "0|30 9 * * *",
@@ -90,7 +92,9 @@ public class CronExpressionsTest {
     @Test
     public void validationMessagesCarryTheReason() {
         assertTrue(CronExpressions.validate("60 * * * *").contains("[0, 59]"));
-        assertTrue(CronExpressions.validate("* * * *").contains("4"));
+        assertTrue(CronExpressions.validate("* * * *").contains("contains 4 parts but needs 5"));
+        assertTrue(CronExpressions.validate("0 9-17/ * * *").contains("step"));
+        assertTrue(CronExpressions.validate("0 9 * * SUN-").contains("SUN-"));
     }
 
     // human-readable descriptions
