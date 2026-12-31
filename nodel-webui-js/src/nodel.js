@@ -1276,8 +1276,7 @@ var convertSchemaNames = function(){
   });
 };
 
-// Refreshes the feedback line under a 'format: cron' input, for the node UI and custom dashboards.
-// The host owns the CRON rules ('REST/cron'), so what is shown here cannot drift from what will run.
+// Refreshes the feedback line under a 'format: cron' input.
 // Set 'data-timezone' on the input if the schedule runs in another IANA timezone than the host's.
 var updateCronFeedback = function(ele) {
   var input = $(ele);
@@ -1301,7 +1300,6 @@ var updateCronFeedback = function(ele) {
   $.getJSON('REST/cron', {'expression': expression, 'timezone': input.attr('data-timezone')}, show).fail(function() { show({}); });
 };
 
-// for the cron inputs within an element that were just shown or filled in, other than by typing
 var refreshCronFeedback = function(ele) {
   $(ele).find('input.nodel-cron').each(function() { updateCronFeedback(this); });
 };

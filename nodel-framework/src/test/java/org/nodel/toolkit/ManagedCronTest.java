@@ -38,7 +38,7 @@ public class ManagedCronTest {
     private final static ZoneId MELBOURNE = ZoneId.of("Australia/Melbourne");
 
     /**
-     * A fixed reference point: Thursday 2026-07-16 10:00:30 (Melbourne).
+     * Where the simulated clock starts (a Thursday).
      */
     private final static ZonedDateTime T0 = ZonedDateTime.of(2026, 7, 16, 10, 0, 30, 0, MELBOURNE);
 
@@ -111,16 +111,12 @@ public class ManagedCronTest {
         return value.toInstant().toEpochMilli();
     }
 
-    // construction and validation
-
     @Test
     public void rejectsInvalidExpressionAtConstruction() {
         assertThrows(IllegalArgumentException.class, () -> createCron("61 * * * *", null, false));
         assertThrows(IllegalArgumentException.class, () -> createCron("* * * *", null, false));
         assertThrows(IllegalArgumentException.class, () -> createCron("* * * * *", "Not/AZone", false));
     }
-
-    // start / stop lifecycle
 
     @Test
     public void startSchedulesTheNextMinuteBoundary() {
@@ -132,7 +128,6 @@ public class ManagedCronTest {
 
         assertTrue(cron.isStarted());
 
-        // T0 is hh:00:30, so the next occurrence is hh:01:00 — 30 s away
         ZonedDateTime expected = ZonedDateTime.of(2026, 7, 16, 10, 1, 0, 0, MELBOURNE);
         assertEquals(millis(expected), cron.getNextExecution().getMillis());
         assertEquals(1, _timers.scheduled.size());
@@ -172,7 +167,6 @@ public class ManagedCronTest {
         CapturingTimers.Scheduled pending = _timers.last();
         cron.stop();
 
-        // even if the timer layer still delivers it
         _nowMillis += 30_000;
         pending.task.run();
 
@@ -221,21 +215,17 @@ public class ManagedCronTest {
         assertEquals(millis(midday) - _nowMillis, _timers.last().delay);
     }
 
-    // firing and rescheduling
-
     @Test
     public void firesOnTimeAndReschedules() {
         ManagedCron cron = createCron("* * * * *", "Australia/Melbourne", false);
         cron.start();
 
-        // deliver exactly on target
         _nowMillis = millis(ZonedDateTime.of(2026, 7, 16, 10, 1, 0, 0, MELBOURNE));
         _timers.last().task.run();
 
         assertEquals(1, _fires.get());
         assertNotNull(cron.getLastFired());
 
-        // rescheduled for the following minute
         ZonedDateTime following = ZonedDateTime.of(2026, 7, 16, 10, 2, 0, 0, MELBOURNE);
         assertEquals(millis(following), cron.getNextExecution().getMillis());
         assertEquals(2, _timers.scheduled.size());
@@ -313,8 +303,6 @@ public class ManagedCronTest {
 
     @Test
     public void delayedFireCoalescesToASingleInvocation() {
-        // a fire that arrives late — e.g. the host was suspended — happens once,
-        // and the occurrences missed in between are never replayed
         ManagedCron cron = createCron("* * * * *", "Australia/Melbourne", false);
         cron.start();
 
@@ -324,14 +312,12 @@ public class ManagedCronTest {
 
         assertEquals(1, _fires.get());
 
-        // next fire looks forward from 'now' — 10:01 through 10:06 are gone
         ZonedDateTime lookedForward = ZonedDateTime.of(2026, 7, 16, 10, 7, 0, 0, MELBOURNE);
         assertEquals(millis(lookedForward), cron.getNextExecution().getMillis());
     }
 
     @Test
     public void earlyWakeSleepsOutTheRemainderWithoutFiring() {
-        // guards against wall-clock adjustments waking the timer layer prematurely
         ManagedCron cron = createCron("* * * * *", "Australia/Melbourne", false);
         cron.start();
 
@@ -345,7 +331,6 @@ public class ManagedCronTest {
         assertEquals(2, _timers.scheduled.size());
         assertEquals(10_000, _timers.last().delay);
 
-        // the remainder then fires normally
         _nowMillis += 10_000;
         _timers.last().task.run();
         assertEquals(1, _fires.get());
@@ -362,8 +347,6 @@ public class ManagedCronTest {
         assertEquals(0, _fires.get());
         assertEquals(10_000, _timers.last().delay);
     }
-
-    // reconfiguration
 
     @Test
     public void clockGoingBackDuringTheCallbackDoesNotRepeatTheRun() {
@@ -447,15 +430,12 @@ public class ManagedCronTest {
         assertEquals(0, _timers.scheduled.size());
     }
 
-    // introspection
-
     @Test
     public void exposesDescriptionAndPreviousExecution() {
         ManagedCron cron = createCron("0 9 * * 1-5", "Australia/Melbourne", false);
 
         assertEquals("at 09:00 on Mondays to Fridays", cron.getDescription());
 
-        // previous occurrence before Thursday 10:00:30 is Thursday 09:00
         ZonedDateTime thursday9am = ZonedDateTime.of(2026, 7, 16, 9, 0, 0, 0, MELBOURNE);
         assertEquals(millis(thursday9am), cron.getPreviousExecution().getMillis());
 
@@ -472,8 +452,6 @@ public class ManagedCronTest {
         assertEquals(0, _timers.scheduled.size());
     }
 
-    // shutdown
-
     @Test
     public void closePreventsFurtherUse() {
         ManagedCron cron = createCron("* * * * *", null, false);
@@ -485,12 +463,10 @@ public class ManagedCronTest {
         assertTrue(cron.isStopped());
         assertNull(cron.getNextExecution());
 
-        // a late delivery after shutdown is ignored
         _nowMillis += 60_000;
         pending.task.run();
         assertEquals(0, _fires.get());
 
-        // and it cannot be restarted
         cron.start();
         assertTrue(cron.isStopped());
         assertEquals(1, _timers.scheduled.size());
@@ -504,11 +480,9 @@ public class ManagedCronTest {
         assertTrue(cron.isStopped());
     }
 
-    // daylight-saving behaviour through the managed layer
-
     @Test
     public void dstOverlapOccurrenceFiresOnce() {
-        // Melbourne fall-back 2026-04-05: wall-clock 02:30 happens twice; one fire results
+        // Melbourne fall-back 2026-04-05: wall-clock 02:30 happens twice
         _nowMillis = millis(ZonedDateTime.of(2026, 4, 4, 12, 0, 0, 0, MELBOURNE));
 
         ManagedCron cron = createCron(() -> {
@@ -520,7 +494,6 @@ public class ManagedCronTest {
         ZonedDateTime firstPass = ZonedDateTime.of(2026, 4, 5, 2, 30, 0, 0, MELBOURNE).withEarlierOffsetAtOverlap();
         assertEquals(millis(firstPass), cron.getNextExecution().getMillis());
 
-        // fire it: the next target is the day after — the repeated wall-clock 02:30 is not revisited
         _nowMillis = millis(firstPass);
         _timers.last().task.run();
 

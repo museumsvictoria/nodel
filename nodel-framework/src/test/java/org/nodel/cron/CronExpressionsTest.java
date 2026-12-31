@@ -39,8 +39,6 @@ public class CronExpressionsTest {
         return CronExpressions.previousOccurrence(CronExpressions.parse(expression), from);
     }
 
-    // syntax and validation
-
     @ParameterizedTest
     @ValueSource(strings = {
             "* * * * *",
@@ -97,8 +95,6 @@ public class CronExpressionsTest {
         assertTrue(CronExpressions.validate("0 9 * * SUN-").contains("SUN-"));
     }
 
-    // human-readable descriptions
-
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "* * * * *        | every minute",
@@ -123,8 +119,6 @@ public class CronExpressionsTest {
         assertEquals(description, CronExpressions.describe(expression));
     }
 
-    // timezones
-
     @Test
     public void hostTimezoneAppliesByDefault() {
         assertEquals(ZoneId.systemDefault(), CronExpressions.resolveTimeZone(null));
@@ -143,12 +137,9 @@ public class CronExpressionsTest {
         assertThrows(IllegalArgumentException.class, () -> CronExpressions.resolveTimeZone("Mars/OlympusMons"));
     }
 
-    // Sunday semantics: 0, 7 and 'SUN' are the same day
-
     @ParameterizedTest
     @ValueSource(strings = { "0 22 * * 0", "0 22 * * 7", "0 22 * * SUN" })
     public void sundayAcceptedAsZeroSevenOrName(String expression) {
-        // from a Saturday midday
         ZonedDateTime saturday = ZonedDateTime.of(2026, 7, 18, 12, 0, 0, 0, MELBOURNE);
 
         assertEquals(ZonedDateTime.of(2026, 7, 19, 22, 0, 0, 0, MELBOURNE), next(expression, saturday));
@@ -158,7 +149,7 @@ public class CronExpressionsTest {
     @ParameterizedTest
     @ValueSource(strings = { "0 9 * * SUN-THU", "0 9 * * sun-thu", "0 9 * * SUN-4", "0 9 * * 0-4" })
     public void sundayCanBeginARange(String expression) {
-        // from a Thursday midday, so Friday and Saturday are passed over
+        // Friday and Saturday are passed over
         ZonedDateTime thursday = ZonedDateTime.of(2026, 7, 16, 12, 0, 0, 0, MELBOURNE);
 
         assertEquals(ZonedDateTime.of(2026, 7, 19, 9, 0, 0, 0, MELBOURNE), next(expression, thursday));
@@ -171,8 +162,6 @@ public class CronExpressionsTest {
         assertEquals(sunday9am.plusWeeks(1), next("0 9 * * SUN-SUN", sunday9am));
     }
 
-    // named months and weekdays
-
     @Test
     public void namedMonths() {
         ZonedDateTime midJuly = ZonedDateTime.of(2026, 7, 16, 12, 0, 0, 0, MELBOURNE);
@@ -181,17 +170,13 @@ public class CronExpressionsTest {
 
     @Test
     public void namedWeekdays() {
-        // 2026-07-16 is a Thursday
         ZonedDateTime thursday = ZonedDateTime.of(2026, 7, 16, 12, 0, 0, 0, MELBOURNE);
         assertEquals(ZonedDateTime.of(2026, 7, 17, 9, 0, 0, 0, MELBOURNE), next("0 9 * * MON-FRI", thursday));
         assertEquals(ZonedDateTime.of(2026, 7, 20, 9, 0, 0, 0, MELBOURNE), next("0 9 * * MON", thursday));
     }
 
-    // previous / next calculation
-
     @Test
     public void nextIsStrictlyAfterAndPreviousStrictlyBefore() {
-        // from exactly an occurrence (Friday 09:00) neither direction returns that occurrence
         ZonedDateTime friday9am = ZonedDateTime.of(2026, 7, 10, 9, 0, 0, 0, MELBOURNE);
 
         assertEquals(ZonedDateTime.of(2026, 7, 13, 9, 0, 0, 0, MELBOURNE), next("0 9 * * MON-FRI", friday9am));
@@ -200,21 +185,17 @@ public class CronExpressionsTest {
 
     @Test
     public void dayOfMonthAndDayOfWeekActAsAUnion() {
-        // standard UNIX CRON: when both are restricted, either match fires
-        // (2026-07-17 is a Friday, not the 13th)
+        // 2026-07-17 is a Friday, not the 13th
         ZonedDateTime thursday = ZonedDateTime.of(2026, 7, 16, 12, 0, 0, 0, MELBOURNE);
         assertEquals(ZonedDateTime.of(2026, 7, 17, 0, 0, 0, 0, MELBOURNE), next("0 0 13 * FRI", thursday));
     }
 
     @Test
     public void impossibleDateNeverFires() {
-        // February 30 is syntactically valid but has no occurrence
         ZonedDateTime from = ZonedDateTime.of(2026, 7, 16, 12, 0, 0, 0, MELBOURNE);
         assertNull(next("0 0 30 2 *", from));
         assertNull(previous("0 0 30 2 *", from));
     }
-
-    // daylight-saving transitions
 
     @Test
     public void dstGapSkipsNonexistentOccurrence() {
@@ -228,21 +209,17 @@ public class CronExpressionsTest {
 
     @Test
     public void dailyOccurrenceInDstOverlapFiresOnce() {
-        // Melbourne fall-back 2026-04-05: 03:00 rewinds to 02:00, so wall-clock 02:30 happens twice;
-        // a once-a-day expression applies at the first (daylight-saving) pass
+        // Melbourne fall-back 2026-04-05: 03:00 rewinds to 02:00, so wall-clock 02:30 happens twice
         ZonedDateTime beforeOverlap = ZonedDateTime.of(2026, 4, 4, 12, 0, 0, 0, MELBOURNE);
 
         ZonedDateTime first = next("30 2 * * *", beforeOverlap);
         assertEquals(ZonedDateTime.of(2026, 4, 5, 2, 30, 0, 0, MELBOURNE).withEarlierOffsetAtOverlap(), first);
         assertEquals("+11:00", first.getOffset().getId());
 
-        // ... and the second wall-clock pass (+10:00) is not revisited
         ZonedDateTime following = next("30 2 * * *", first);
         assertEquals(ZonedDateTime.of(2026, 4, 6, 2, 30, 0, 0, MELBOURNE), following);
         assertEquals("+10:00", following.getOffset().getId());
     }
-
-    // convenience (recipe-facing) calculations
 
     @Test
     public void nextAndPreviousExecutionUseTheGivenTimezone() {
@@ -264,8 +241,6 @@ public class CronExpressionsTest {
         assertThrows(IllegalArgumentException.class, () -> CronExpressions.nextExecution("bad", null));
         assertThrows(IllegalArgumentException.class, () -> CronExpressions.nextExecution("* * * * *", "Not/AZone"));
     }
-
-    // summaries (UI-facing)
 
     @Test
     public void summarizeValidExpression() {
@@ -315,8 +290,6 @@ public class CronExpressionsTest {
         assertNull(info.next);
         assertEquals(0, info.upcoming.length);
     }
-
-    // java.time to JODATIME conversion
 
     @Test
     public void toDateTimePreservesInstantAndZone() {

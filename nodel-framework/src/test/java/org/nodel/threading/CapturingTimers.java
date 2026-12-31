@@ -52,9 +52,6 @@ public class CapturingTimers extends Timers {
         return task;
     }
 
-    /**
-     * The most recent schedule request.
-     */
     public Scheduled last() {
         return scheduled.isEmpty() ? null : scheduled.get(scheduled.size() - 1);
     }

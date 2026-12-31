@@ -29,16 +29,14 @@ import com.cronutils.model.time.ExecutionTime;
 import com.cronutils.parser.CronParser;
 
 /**
- * The authoritative CRON expression support for the host: parsing, validation,
- * human-readable descriptions and previous / next execution-time calculation.
+ * Parses and describes CRON expressions, and works out when they occur.
  *
  * Standard five-field UNIX expressions apply — minute, hour, day-of-month, month,
  * day-of-week — including names (e.g. 'MON', 'JAN') and Sunday as 0 or 7. The host
  * timezone applies unless an IANA timezone (e.g. 'Australia/Melbourne') is given.
  *
  * Occurrences that fall inside a daylight-saving gap are skipped. In the hour that repeats
- * when the clock goes back, an occurrence may apply on the first pass, the second or both,
- * depending on the expression.
+ * when the clock goes back, an occurrence may apply on the first pass, the second or both.
  */
 public class CronExpressions {
 
@@ -220,7 +218,7 @@ public class CronExpressions {
     }
 
     /**
-     * The next execution after now (or null), e.g. for recipe use.
+     * The next execution after now (or null).
      * (throws IllegalArgumentException on an invalid expression or timezone)
      */
     public static DateTime nextExecution(String expression, String timeZone) {
@@ -230,7 +228,7 @@ public class CronExpressions {
     }
 
     /**
-     * The most recent execution before now (or null), e.g. for recipe use.
+     * The most recent execution before now (or null).
      * (throws IllegalArgumentException on an invalid expression or timezone)
      */
     public static DateTime previousExecution(String expression, String timeZone) {
@@ -240,8 +238,7 @@ public class CronExpressions {
     }
 
     /**
-     * A full, never-throwing summary for UI consumers — validity, description,
-     * effective timezone and previous / upcoming execution times.
+     * A summary for UI consumers ('error' has the reason when it isn't valid).
      */
     public static CronInfo summarize(String expression, String timeZone) {
         CronInfo info = new CronInfo();
@@ -300,9 +297,6 @@ public class CronExpressions {
         return new DateTime(millis, DateTimeZone.forOffsetMillis(offset));
     }
 
-    /**
-     * (strips the exception-class prefixes cron-utils nests into its messages)
-     */
     private static String friendlyMessage(Exception exc) {
         String message = exc.getMessage();
         if (Strings.isBlank(message))

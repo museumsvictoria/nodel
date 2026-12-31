@@ -24,9 +24,8 @@ import org.nodel.threading.Timers;
  * A managed CRON schedule (see CronExpressions for the expression rules): a one-shot
  * ManagedTimer that is re-aimed at the next occurrence each time it fires.
  *
- * A fire that arrives late (e.g. after system suspension or heavy load) still occurs once
- * while the host remains running; occurrences missed in the meantime are coalesced into it,
- * never replayed. A schedule created after a host or node restart looks forward only.
+ * A fire that arrives late (e.g. after system suspension or heavy load) still occurs once.
+ * Occurrences missed by then, or while the host or node was down, are never replayed.
  */
 public class ManagedCron implements Closeable {
 
@@ -65,19 +64,18 @@ public class ManagedCron implements Closeable {
     private boolean _started;
 
     /**
-     * The occurrence being waited for or, while '_firing', the one in progress
+     * The occurrence being waited for or, until the timer is re-aimed, the one in progress
      * (null when the expression can never fire).
      */
     private ZonedDateTime _target;
 
     /**
-     * Whether the callback for '_target' is in progress. Cleared by any stop or
-     * reconfiguration, which then take precedence over the usual re-aim.
+     * (cleared by any stop or reconfiguration made while the callback is in progress)
      */
-    private boolean _firing;
+    private boolean _reaimAfterCallback;
 
     /**
-     * When the callback actually last fired (null if never).
+     * (see getter)
      */
     private DateTime _lastFired;
 
@@ -110,7 +108,7 @@ public class ManagedCron implements Closeable {
 
     /**
      * The first occurrence after the one in progress and after now: coalesces any missed while
-     * delayed and never repeats '_target', even if the wall-clock steps back (lock must be held).
+     * delayed and never repeats '_target', even if the wall-clock steps back (assumes locked).
      */
     private ZonedDateTime followingOccurrence() {
         // (searching from now straight away could repeat a daily run in the hour that the clock goes back)
@@ -120,10 +118,10 @@ public class ManagedCron implements Closeable {
     }
 
     /**
-     * Aims the timer at an occurrence (lock must be held).
+     * Aims the timer at an occurrence (assumes locked).
      */
     private void aimAt(ZonedDateTime target) {
-        _firing = false;
+        _reaimAfterCallback = false;
         _target = target;
 
         if (target == null) {
@@ -152,7 +150,7 @@ public class ManagedCron implements Closeable {
                 return;
             }
 
-            _firing = true;
+            _reaimAfterCallback = true;
             _lastFired = CronExpressions.toDateTime(now);
         }
 
@@ -161,7 +159,7 @@ public class ManagedCron implements Closeable {
 
         } finally {
             synchronized (_lock) {
-                if (_firing)
+                if (_reaimAfterCallback)
                     aimAt(followingOccurrence());
             }
         }
@@ -186,7 +184,7 @@ public class ManagedCron implements Closeable {
     public void stop() {
         synchronized (_lock) {
             _started = false;
-            _firing = false;
+            _reaimAfterCallback = false;
             _timer.stop();
         }
     }
@@ -254,8 +252,7 @@ public class ManagedCron implements Closeable {
             if (!_started)
                 return null;
 
-            // (the timer isn't re-aimed until the callback completes)
-            return CronExpressions.toDateTime(_firing ? followingOccurrence() : _target);
+            return CronExpressions.toDateTime(_reaimAfterCallback ? followingOccurrence() : _target);
         }
     }
 
@@ -264,16 +261,9 @@ public class ManagedCron implements Closeable {
      * whether the schedule was running at the time (null if none).
      */
     public DateTime getPreviousExecution() {
-        CompiledExpression cron;
-        ZonedDateTime from;
         synchronized (_lock) {
-            cron = _cron;
-            from = now();
+            return CronExpressions.toDateTime(CronExpressions.previousOccurrence(_cron, now()));
         }
-
-        // the backwards search can span a long calendar range for rarely-matching
-        // expressions, so it must not hold up the fire/reconfigure paths
-        return CronExpressions.toDateTime(CronExpressions.previousOccurrence(cron, from));
     }
 
     /**

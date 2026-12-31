@@ -202,7 +202,7 @@ class Timer:
 # ('<minute> <hour> <day-of-month> <month> <day-of-week>', names like MON or JAN allowed,
 #  Sunday as 0 or 7; the host timezone applies unless an IANA 'timezone' is given)
 # e.g. Cron(lambda: console.info('school run!'), '30 8 * * MON-FRI')
-# (raises an exception immediately when the expression or timezone is invalid)
+# (raises when the expression or timezone is invalid)
 class Cron:
   def __init__(self, func, expression, timezone=None, stopped=False):
       self.wrapper = nodetoolkit.createCron(func, expression, timezone, stopped)

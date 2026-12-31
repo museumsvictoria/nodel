@@ -13,10 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
 /**
- * Real-browser coverage for the restored 'format: "cron"' editor (issues #411 / #196):
- * a parameter declared with the cron format renders as a text input with live,
- * host-backed validation and schedule feedback — both in the technical node UI and
- * on a custom dashboard (the shared path Frontend/Mk2-style nodes consume).
+ * Real-browser coverage for the 'format: "cron"' editor (issues #411 / #196), in the
+ * node UI and on a custom dashboard.
  */
 @Tag("e2e")
 public class CronEditorE2ETests extends TestBase {
@@ -27,9 +25,6 @@ public class CronEditorE2ETests extends TestBase {
 
     private static final String FORMS_NODE = "Cron Forms Test";
 
-    /**
-     * (the schema shape the retired scheduler recipes used)
-     */
     private static final String CRON_PARAM_SCRIPT =
         "param_schedule = Parameter({'title': 'Schedule', 'schema': {'type': 'string', 'format': 'cron',\n" +
         "    'title': 'Cron', 'desc': 'Format: <minute> <hour> <day> <month> <day of week>'}})\n" +
@@ -37,9 +32,6 @@ public class CronEditorE2ETests extends TestBase {
         "def main():\n" +
         "    console.info('Cron editor test started')\n";
 
-    /**
-     * Saved schedules in a list, and one in an action that others can call.
-     */
     private static final String FORMS_SCRIPT =
         "param_schedules = Parameter({'title': 'Schedules', 'schema': {'type': 'array', 'items': {'type': 'object',\n" +
         "    'properties': {'cron': {'type': 'string', 'format': 'cron'}}}}})\n" +
@@ -51,10 +43,6 @@ public class CronEditorE2ETests extends TestBase {
         "def main():\n" +
         "    console.info('Cron forms test started')\n";
 
-    /**
-     * A minimal Frontend/Mk2-style dashboard: node-local content that pulls the shared
-     * v1 assets and embeds the schema-driven parameters form.
-     */
     private static final String DASHBOARD_XML =
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n" +
         "<?xml-stylesheet type=\"text/xsl\" href=\"v1/index.xsl\"?>\n" +
@@ -100,8 +88,6 @@ public class CronEditorE2ETests extends TestBase {
 
     @Test
     public void testSavedExpressionFeedbackShowsOnLoad() {
-        // a saved expression must show its feedback (or its error) as soon as the form
-        // is populated, without waiting for the user to touch the field
         saveParameters(TECH_NODE, "{\"schedule\":\"0 17 * * FRI\"}");
         openParameters(TECH_NODE);
 
@@ -136,8 +122,6 @@ public class CronEditorE2ETests extends TestBase {
 
     @Test
     public void testCronEditorOnCustomDashboard() {
-        // the Frontend/Mk2-style path: node-local index.xml rendered through the shared
-        // v1 pipeline; the same editor and host-backed feedback with no per-node code
         recreatePage();
         navigateToNode(DASH_NODE);
 
@@ -150,8 +134,7 @@ public class CronEditorE2ETests extends TestBase {
     }
 
     /**
-     * Opens the 'Config' page, where the parameters form lives. The page-switch handler is
-     * wired only once node data has loaded, so this keeps clicking until it takes effect.
+     * Clicks 'Config' until it takes effect, as its handler is only wired once the node data has loaded.
      */
     private void openParameters(String nodeName) {
         recreatePage();
@@ -176,15 +159,11 @@ public class CronEditorE2ETests extends TestBase {
         assertTrue(failure == null, failure + "; it shows \"" + feedback.textContent() + "\" with class \"" + group.getAttribute("class") + "\"");
     }
 
-    /**
-     * Types valid and invalid expressions and asserts the live feedback both ways.
-     */
     private void exerciseCronEditor() {
         waitForElement("input.nodel-cron");
         Locator input = page.locator("input.nodel-cron").first();
         Locator group = input.locator("xpath=ancestor::div[contains(@class,'form-group')][1]");
 
-        // a valid expression shows the description and the next few executions
         input.fill("0 9 * * 1-5");
         assertFeedback(group, "at 09:00 on Mondays to Fridays", "");
         assertFeedback(group, " 09:00\nthen: ", "");
@@ -193,15 +172,12 @@ public class CronEditorE2ETests extends TestBase {
         input.evaluate("input => $(input).val('0 17 * * FRI').trigger('change')");
         assertFeedback(group, "at 17:00 on Fridays", "");
 
-        // one that can never fire says so
         input.fill("0 9 30 2 *");
         assertFeedback(group, "never runs", "has-warning");
 
-        // an invalid expression shows the reason with error styling
         input.fill("61 * * * *");
         assertFeedback(group, "not in range", "has-error");
 
-        // clearing the field clears the feedback
         Locator feedback = group.locator(".nodel-cron-feedback");
         input.fill("");
         String failure = pollUntil(

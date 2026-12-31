@@ -23,9 +23,6 @@ public class CronSupportTests extends TestBase {
 
     private static final String FIRE_NODE = "Cron Fire Test";
 
-    /**
-     * Logs one line per toolkit surface so each can be asserted independently.
-     */
     private static final String TOOLKIT_SCRIPT =
         "held = Cron(lambda: console.info('held cron fired'), '30 8 * * MON-FRI', timezone='Australia/Melbourne', stopped=True)\n" +
         "\n" +
@@ -55,9 +52,6 @@ public class CronSupportTests extends TestBase {
         "    except:\n" +
         "        console.info('bad-expression: rejected')\n";
 
-    /**
-     * An every-minute schedule proves a real fire end-to-end (worst case ~60 s wait).
-     */
     private static final String FIRE_SCRIPT =
         "cron = Cron(lambda: console.info('CRON-FIRED last-set=%s next-future=%s' % " +
         "(cron.getLastFired() is not None, cron.getNextExecution().isAfterNow())), '* * * * *')\n" +
@@ -78,8 +72,6 @@ public class CronSupportTests extends TestBase {
         deleteTestNode(FIRE_NODE);
         closeBrowser();
     }
-
-    // Jython toolkit API
 
     @Test
     @Order(1)
@@ -117,8 +109,6 @@ public class CronSupportTests extends TestBase {
                 "constructing with an invalid expression should raise immediately");
     }
 
-    // per-node REST endpoint (used by the web UI and custom dashboards)
-
     @Test
     @Order(3)
     public void testCronRestEndpointValid() {
@@ -148,8 +138,6 @@ public class CronSupportTests extends TestBase {
         assertTrue(body.contains("\"valid\":false"), "expression should be rejected: " + response.text());
         assertTrue(body.contains("\"error\":"), "the failure reason should be included: " + response.text());
     }
-
-    // live scheduling through the shared timer infrastructure
 
     @Test
     @Order(5)
