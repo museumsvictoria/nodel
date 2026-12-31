@@ -1286,14 +1286,16 @@ var updateCronFeedback = function(ele) {
   input.data('cronasked', asked);
   var show = function(info) {
     if(input.data('cronasked') !== asked) return; // superseded while in-flight
-    var text = info.error || '';
-    if(info.valid) {
-      // (in the timezone the schedule runs in, which can differ from the browser's)
-      var runs = _.map(info.upcoming, function(time) { return moment.parseZone(time).format('ddd D MMM YYYY HH:mm'); });
-      text = info.description + ' (' + info.timeZone + ')\n' + (runs.length ? 'next: ' + runs.join('\nthen: ') : 'never runs');
+    var when = 'never runs';
+    if(info.next) {
+      var next = moment.parseZone(info.next);
+      when = 'next: ' + next.format('ddd D MMM HH:mm');
+      // the schedule can run in another timezone than the browser's
+      if(next.utcOffset() !== moment(info.next).utcOffset()) when += ' (' + info.timeZone + ')';
     }
+    var runs = _.map(info.upcoming, function(time) { return moment.parseZone(time).format('ddd D MMM YYYY HH:mm'); });
     group.toggleClass('has-error', !!info.error).toggleClass('has-warning', !!info.valid && !info.next);
-    group.find('.nodel-cron-feedback').text(text);
+    group.find('.nodel-cron-feedback').text(info.valid ? info.description + ', ' + when : info.error || '').attr('title', runs.join('\n'));
   };
   if(!expression) return show({});
   // Relative path : $.getJSON(proto+'//'+host+'/nodes/'+encodeURIComponent(node)+'/REST/cron', ...

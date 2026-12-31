@@ -91,7 +91,7 @@ public class CronEditorE2ETests extends TestBase {
         saveParameters(TECH_NODE, "{\"schedule\":\"0 17 * * FRI\"}");
         openParameters(TECH_NODE);
 
-        assertFeedback(page.locator(".nodel-params .form-group").first(), "at 17:00 on Fridays", "");
+        assertFeedback(page.locator(".nodel-params .form-group").first(), "at 17:00 on Fridays, next: .*", "");
     }
 
     @Test
@@ -101,8 +101,8 @@ public class CronEditorE2ETests extends TestBase {
         page.locator(".nodel-params .panel-heading").click();
 
         Locator items = page.locator(".nodel-params .form-group");
-        assertFeedback(items.nth(0), "at 17:00 on Fridays", "");
-        assertFeedback(items.nth(1), "not in range", "has-error");
+        assertFeedback(items.nth(0), "at 17:00 on Fridays, next: .*", "");
+        assertFeedback(items.nth(1), ".* not in range .*", "has-error");
     }
 
     @Test
@@ -112,12 +112,12 @@ public class CronEditorE2ETests extends TestBase {
 
         Locator group = page.locator(".nodel-actsig .form-group").first();
         group.locator("input").fill("61 * * * *");
-        assertFeedback(group, "not in range", "has-error");
+        assertFeedback(group, ".* not in range .*", "has-error");
 
         // somebody else calls the action, which updates the form
         APIResponse call = apiPost("/nodes/" + encode(FORMS_NODE) + "/actions/SetSchedule/call", "{\"arg\":\"0 17 * * FRI\"}");
         assertEquals(200, call.status(), "the action should be accepted");
-        assertFeedback(group, "at 17:00 on Fridays", "");
+        assertFeedback(group, "at 17:00 on Fridays, next: .*", "");
     }
 
     @Test
@@ -149,11 +149,12 @@ public class CronEditorE2ETests extends TestBase {
     }
 
     /**
+     * @param expected a pattern for all of the text
      * @param style 'has-error', 'has-warning' or blank
      */
     private void assertFeedback(Locator group, String expected, String style) {
         Locator feedback = group.locator(".nodel-cron-feedback");
-        String failure = pollUntil(() -> feedback.textContent().contains(expected)
+        String failure = pollUntil(() -> feedback.textContent().matches(expected)
                 && group.getAttribute("class").replace("form-group", "").trim().equals(style),
                 10000, 250, "feedback with \"" + expected + "\" and style \"" + style + "\"");
         assertTrue(failure == null, failure + "; it shows \"" + feedback.textContent() + "\" with class \"" + group.getAttribute("class") + "\"");
@@ -165,18 +166,19 @@ public class CronEditorE2ETests extends TestBase {
         Locator group = input.locator("xpath=ancestor::div[contains(@class,'form-group')][1]");
 
         input.fill("0 9 * * 1-5");
-        assertFeedback(group, "at 09:00 on Mondays to Fridays", "");
-        assertFeedback(group, " 09:00\nthen: ", "");
+        assertFeedback(group, "at 09:00 on Mondays to Fridays, next: \\w+ \\d+ \\w+ 09:00 \\(.+\\)", "");
 
-        // the way that a dashboard's own script would set it
-        input.evaluate("input => $(input).val('0 17 * * FRI').trigger('change')");
-        assertFeedback(group, "at 17:00 on Fridays", "");
+        // the way that a dashboard's own script would set it (here to the browser's timezone, which needn't be named)
+        input.evaluate("input => $(input).attr('data-timezone', 'Pacific/Kiritimati').val('0 17 * * FRI').trigger('change')");
+        assertFeedback(group, "at 17:00 on Fridays, next: Fri \\d+ \\w+ 17:00", "");
+        String hover = group.locator(".nodel-cron-feedback").getAttribute("title");
+        assertTrue(hover.matches("(Fri \\d+ \\w+ \\d{4} 17:00\\s*){3}"), "hovering should show the next three runs: " + hover);
 
         input.fill("0 9 30 2 *");
-        assertFeedback(group, "never runs", "has-warning");
+        assertFeedback(group, "at 09:00 on day 30 in February, never runs", "has-warning");
 
         input.fill("61 * * * *");
-        assertFeedback(group, "not in range", "has-error");
+        assertFeedback(group, ".* not in range .*", "has-error");
 
         Locator feedback = group.locator(".nodel-cron-feedback");
         input.fill("");
