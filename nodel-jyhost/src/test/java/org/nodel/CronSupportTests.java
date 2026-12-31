@@ -1,7 +1,5 @@
 package org.nodel;
 
-import java.util.Collections;
-
 import com.microsoft.playwright.APIResponse;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -34,7 +32,6 @@ public class CronSupportTests extends TestBase {
         "\n" +
         "def main():\n" +
         "    console.info('Cron toolkit test started')\n" +
-        "    console.info('is-valid: %s' % cron_is_valid('30 8 * * MON-FRI'))\n" +
         "    console.info('validate-ok-is-none: %s' % (cron_validate('*/5 * * * *') is None))\n" +
         "    console.info('validate-bad: %s' % cron_validate('61 * * * *'))\n" +
         "    console.info('describe: %s' % cron_describe('30 8 * * MON-FRI'))\n" +
@@ -88,8 +85,6 @@ public class CronSupportTests extends TestBase {
     @Test
     @Order(1)
     public void testCronHelpersFromRecipe() {
-        assertTrue(waitForConsoleContains(TOOLKIT_NODE, "is-valid: True", 10000),
-                "cron_is_valid should accept a five-field expression");
         assertTrue(waitForConsoleContains(TOOLKIT_NODE, "validate-ok-is-none: True", 10000),
                 "cron_validate should return None for a valid expression");
         assertTrue(waitForConsoleContains(TOOLKIT_NODE, "validate-bad: Invalid CRON expression", 10000),
@@ -157,22 +152,6 @@ public class CronSupportTests extends TestBase {
 
     @Test
     @Order(5)
-    public void testCronRestEndpointBoundsOversizedInput() {
-        String expression = String.join(",", Collections.nCopies(253, "0")) + " * * * *";
-        APIResponse response = apiPost("/nodes/" + encode(TOOLKIT_NODE) + "/cron",
-                "{\"expression\":\"" + expression + "\"}");
-        assertEquals(200, response.status(), "REST/cron should return its diagnostic contract");
-
-        String responseText = response.text();
-        String body = responseText.replace(" ", "");
-        assertTrue(body.contains("\"valid\":false"), "oversized expression should be rejected: " + responseText);
-        assertTrue(responseText.contains("maximum 512"), "the bounded failure reason should be included: " + responseText);
-        assertTrue(responseText.length() < 2048, "the diagnostic response should remain bounded");
-        assertTrue(!responseText.contains(expression), "the oversized expression should not be echoed");
-    }
-
-    @Test
-    @Order(6)
     public void testCronRestEndpointSundayForms() {
         // Sunday as 0, 7 or a name resolves to the same schedule
         String nextFor0 = null;
@@ -194,7 +173,7 @@ public class CronSupportTests extends TestBase {
     // live scheduling through the shared timer infrastructure
 
     @Test
-    @Order(7)
+    @Order(6)
     public void testCronFiresOnTheMinute() {
         // an every-minute schedule must fire within ~60 s (plus margin for a busy host)
         assertTrue(waitForConsoleContains(FIRE_NODE, "CRON-FIRED last-set=True next-future=True", 75000),
@@ -202,7 +181,7 @@ public class CronSupportTests extends TestBase {
     }
 
     @Test
-    @Order(8)
+    @Order(7)
     public void testCronSurvivesNodeRestart() {
         // restarting the node tears the toolkit down and re-runs the recipe: the schedule
         // must be re-registered and look forward only. The console survives a script

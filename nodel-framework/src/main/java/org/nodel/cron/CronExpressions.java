@@ -15,7 +15,6 @@ import java.time.format.TextStyle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
-import java.util.Optional;
 import java.util.function.IntFunction;
 
 import org.joda.time.DateTime;
@@ -44,24 +43,17 @@ import com.cronutils.parser.CronParser;
 public class CronExpressions {
 
     /**
-     * Keeps parser and descriptor work bounded for network-facing callers.
-     */
-    public static final int MAX_EXPRESSION_LENGTH = 512;
-
-    /**
-     * Keeps timezone lookup and validation responses bounded.
-     */
-    public static final int MAX_TIME_ZONE_LENGTH = 128;
-
-    /**
      * Framework-owned compiled form so cron-utils remains an implementation detail.
      */
     public static final class CompiledExpression {
 
         private final Cron _cron;
 
+        private final ExecutionTime _executionTime;
+
         private CompiledExpression(Cron cron) {
             _cron = cron;
+            _executionTime = ExecutionTime.forCron(cron);
         }
 
     }
@@ -80,9 +72,6 @@ public class CronExpressions {
      * Parses and validates an expression, throwing with a friendly message on failure.
      */
     public static CompiledExpression parse(String expression) {
-        if (expression != null && expression.length() > MAX_EXPRESSION_LENGTH)
-            throw new IllegalArgumentException("CRON expression is too long (maximum " + MAX_EXPRESSION_LENGTH + " characters).");
-
         if (Strings.isBlank(expression))
             throw new IllegalArgumentException("No CRON expression was provided.");
 
@@ -99,13 +88,6 @@ public class CronExpressions {
         } catch (IllegalArgumentException exc) {
             throw new IllegalArgumentException("Invalid CRON expression - " + friendlyMessage(exc), exc);
         }
-    }
-
-    /**
-     * Whether an expression parses and validates.
-     */
-    public static boolean isValid(String expression) {
-        return validate(expression) == null;
     }
 
     /**
@@ -208,9 +190,6 @@ public class CronExpressions {
      * (throws IllegalArgumentException when unknown)
      */
     public static ZoneId resolveTimeZone(String timeZone) {
-        if (timeZone != null && timeZone.length() > MAX_TIME_ZONE_LENGTH)
-            throw new IllegalArgumentException("Timezone is too long (maximum " + MAX_TIME_ZONE_LENGTH + " characters).");
-
         if (Strings.isBlank(timeZone))
             return ZoneId.systemDefault();
 
@@ -226,30 +205,14 @@ public class CronExpressions {
      * The next occurrence strictly after 'from' (or null if the expression can never fire e.g. 'Feb 30').
      */
     public static ZonedDateTime nextOccurrence(CompiledExpression expression, ZonedDateTime from) {
-        return nextOccurrence(ExecutionTime.forCron(expression._cron), from);
-    }
-
-    /**
-     * (as above, reusing an ExecutionTime — construction is not cheap so batch queries should share one)
-     */
-    private static ZonedDateTime nextOccurrence(ExecutionTime executionTime, ZonedDateTime from) {
-        Optional<ZonedDateTime> next = executionTime.nextExecution(from);
-        return next.isPresent() ? next.get() : null;
+        return expression._executionTime.nextExecution(from).orElse(null);
     }
 
     /**
      * The most recent occurrence strictly before 'from' (or null).
      */
     public static ZonedDateTime previousOccurrence(CompiledExpression expression, ZonedDateTime from) {
-        return previousOccurrence(ExecutionTime.forCron(expression._cron), from);
-    }
-
-    /**
-     * (as above, reusing an ExecutionTime)
-     */
-    private static ZonedDateTime previousOccurrence(ExecutionTime executionTime, ZonedDateTime from) {
-        Optional<ZonedDateTime> previous = executionTime.lastExecution(from);
-        return previous.isPresent() ? previous.get() : null;
+        return expression._executionTime.lastExecution(from).orElse(null);
     }
 
     /**
@@ -278,8 +241,7 @@ public class CronExpressions {
      */
     public static CronInfo summarize(String expression, String timeZone) {
         CronInfo info = new CronInfo();
-        if (expression == null || expression.length() <= MAX_EXPRESSION_LENGTH)
-            info.expression = expression;
+        info.expression = expression;
 
         CompiledExpression cron;
         ZoneId zone;
@@ -296,16 +258,14 @@ public class CronExpressions {
         info.timeZone = zone.getId();
         info.description = describe(cron);
 
-        ExecutionTime executionTime = ExecutionTime.forCron(cron._cron);
-
         ZonedDateTime now = ZonedDateTime.now(zone);
-        info.previous = toDateTime(previousOccurrence(executionTime, now));
+        info.previous = toDateTime(previousOccurrence(cron, now));
 
         List<DateTime> upcoming = new ArrayList<>();
-        ZonedDateTime occurrence = nextOccurrence(executionTime, now);
+        ZonedDateTime occurrence = nextOccurrence(cron, now);
         while (occurrence != null && upcoming.size() < CronInfo.UPCOMING_COUNT) {
             upcoming.add(toDateTime(occurrence));
-            occurrence = nextOccurrence(executionTime, occurrence);
+            occurrence = nextOccurrence(cron, occurrence);
         }
         info.next = upcoming.isEmpty() ? null : upcoming.get(0);
         info.upcoming = upcoming.toArray(new DateTime[0]);

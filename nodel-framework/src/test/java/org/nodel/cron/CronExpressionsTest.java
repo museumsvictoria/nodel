@@ -17,7 +17,6 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
-import java.util.Collections;
 
 import org.joda.time.DateTime;
 import org.junit.jupiter.api.Test;
@@ -58,7 +57,6 @@ public class CronExpressionsTest {
             "0 0 30 2 *",
             "  * * * * *  " })
     public void acceptsStandardFiveFieldExpressions(String expression) {
-        assertTrue(CronExpressions.isValid(expression), expression);
         assertNull(CronExpressions.validate(expression), expression);
     }
 
@@ -82,14 +80,12 @@ public class CronExpressionsTest {
             "0 9 * * *||0 17 * * *",
             "@daily" })
     public void rejectsInvalidExpressions(String expression) {
-        assertFalse(CronExpressions.isValid(expression), expression);
         assertNotNull(CronExpressions.validate(expression), expression);
         assertThrows(IllegalArgumentException.class, () -> CronExpressions.parse(expression), expression);
     }
 
     @Test
     public void rejectsNull() {
-        assertFalse(CronExpressions.isValid(null));
         assertThrows(IllegalArgumentException.class, () -> CronExpressions.parse(null));
     }
 
@@ -97,25 +93,6 @@ public class CronExpressionsTest {
     public void validationMessagesCarryTheReason() {
         assertTrue(CronExpressions.validate("60 * * * *").contains("[0, 59]"));
         assertTrue(CronExpressions.validate("* * * *").contains("4"));
-    }
-
-    @Test
-    public void boundsExpressionWorkBeforeParsing() {
-        String accepted = String.join(",", Collections.nCopies(252, "0")) + " * * * *";
-        String rejected = String.join(",", Collections.nCopies(253, "0")) + " * * * *";
-
-        assertEquals(511, accepted.length());
-        assertTrue(CronExpressions.isValid(accepted));
-
-        assertEquals(513, rejected.length());
-        String error = CronExpressions.validate(rejected);
-        assertTrue(error.contains("maximum 512"));
-        assertFalse(error.contains(rejected));
-
-        CronInfo info = CronExpressions.summarize(rejected, null);
-        assertFalse(info.valid);
-        assertNull(info.expression);
-        assertTrue(info.error.length() < 128);
     }
 
     // human-readable descriptions
@@ -167,20 +144,6 @@ public class CronExpressionsTest {
     @Test
     public void rejectsUnknownTimezones() {
         assertThrows(IllegalArgumentException.class, () -> CronExpressions.resolveTimeZone("Mars/OlympusMons"));
-    }
-
-    @Test
-    public void rejectsOversizedTimezoneWithoutEchoingIt() {
-        String timeZone = String.join("", Collections.nCopies(CronExpressions.MAX_TIME_ZONE_LENGTH + 1, "A"));
-
-        IllegalArgumentException error = assertThrows(IllegalArgumentException.class,
-                () -> CronExpressions.resolveTimeZone(timeZone));
-        assertTrue(error.getMessage().contains("maximum 128"));
-        assertFalse(error.getMessage().contains(timeZone));
-
-        CronInfo info = CronExpressions.summarize("* * * * *", timeZone);
-        assertFalse(info.valid);
-        assertTrue(info.error.length() < 128);
     }
 
     @Test

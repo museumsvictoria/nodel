@@ -247,27 +247,25 @@ class Cron:
   def isStopped(self):
       return self.wrapper.isStopped()
 
+from org.nodel.cron import CronExpressions as _CronExpressions
+
 # Returns None when a CRON expression is valid, otherwise the failure reason
 def cron_validate(expression):
-    return nodetoolkit.cronValidate(expression)
-
-# Whether a CRON expression parses and validates
-def cron_is_valid(expression):
-    return nodetoolkit.cronIsValid(expression)
+    return _CronExpressions.validate(expression)
 
 # A human-readable description of a CRON expression (raises when invalid)
 def cron_describe(expression):
-    return nodetoolkit.cronDescribe(expression)
+    return _CronExpressions.describe(expression)
 
 # The next execution of a CRON expression after now as a DateTime, or None if it can never fire
 # (optional IANA timezone; raises when the expression or timezone is invalid)
 def cron_next(expression, timezone=None):
-    return nodetoolkit.cronNextExecution(expression, timezone)
+    return _CronExpressions.nextExecution(expression, timezone)
 
 # The most recent execution of a CRON expression before now as a DateTime, or None
 # (optional IANA timezone; raises when the expression or timezone is invalid)
 def cron_previous(expression, timezone=None):
-    return nodetoolkit.cronPreviousExecution(expression, timezone)
+    return _CronExpressions.previousExecution(expression, timezone)
 
 # Create a node (on-the-fly)
 def Node(nodeName):

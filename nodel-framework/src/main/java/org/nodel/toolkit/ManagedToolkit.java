@@ -24,7 +24,6 @@ import org.nodel.core.NodelClientEvent;
 import org.nodel.core.NodelEventHandler;
 import org.nodel.core.NodelServerAction;
 import org.nodel.core.NodelServerEvent;
-import org.nodel.cron.CronExpressions;
 import org.nodel.host.BaseDynamicNode;
 import org.nodel.host.Binding;
 import org.nodel.host.LogEntry;
@@ -415,44 +414,6 @@ public class ManagedToolkit {
             }
             _crons.clear();
         }
-    }
-
-    /**
-     * Returns null when a CRON expression is valid, otherwise the failure reason.
-     */
-    public String cronValidate(String expression) {
-        return CronExpressions.validate(expression);
-    }
-
-    /**
-     * Whether a CRON expression parses and validates.
-     */
-    public boolean cronIsValid(String expression) {
-        return CronExpressions.isValid(expression);
-    }
-
-    /**
-     * A human-readable description of a CRON expression.
-     * (throws IllegalArgumentException when invalid)
-     */
-    public String cronDescribe(String expression) {
-        return CronExpressions.describe(expression);
-    }
-
-    /**
-     * The next execution of a CRON expression after now, or null if it can never fire.
-     * (optional IANA timezone; throws IllegalArgumentException when invalid)
-     */
-    public DateTime cronNextExecution(String expression, String timeZone) {
-        return CronExpressions.nextExecution(expression, timeZone);
-    }
-
-    /**
-     * The most recent execution of a CRON expression before now, or null.
-     * (optional IANA timezone; throws IllegalArgumentException when invalid)
-     */
-    public DateTime cronPreviousExecution(String expression, String timeZone) {
-        return CronExpressions.previousExecution(expression, timeZone);
     }
     
     /**
@@ -1102,11 +1063,11 @@ public class ManagedToolkit {
             _closed = true;
 
             releaseCalls();
-
+            
             releaseTimers();
-
+            
             releaseCrons();
-
+            
             releaseTCPs();
             
             releaseUDPs();
