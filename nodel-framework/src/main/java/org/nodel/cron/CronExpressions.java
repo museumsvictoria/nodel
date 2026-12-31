@@ -79,8 +79,15 @@ public class CronExpressions {
         if (Strings.isBlank(expression))
             throw new IllegalArgumentException("No CRON expression was provided.");
 
+        // (would otherwise be taken as several schedules in one)
+        if (expression.contains("|"))
+            throw new IllegalArgumentException("Invalid CRON expression - '|' is not supported.");
+
+        // cron-utils takes 'SUN' as 7, which can't begin a range
+        String normalised = expression.trim().replaceAll("(?i)\\bSUN-(?!SUN)(?=\\w\\S*$)", "0-");
+
         try {
-            return new CompiledExpression(s_parser.parse(expression.trim()).validate());
+            return new CompiledExpression(s_parser.parse(normalised).validate());
 
         } catch (IllegalArgumentException exc) {
             throw new IllegalArgumentException("Invalid CRON expression - " + friendlyMessage(exc), exc);

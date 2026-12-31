@@ -75,6 +75,10 @@ public class CronExpressionsTest {
             "a b c d e",
             "*/0 * * * *",
             "1-5-7 * * * *",
+            "0 9 * * FRI-MON",
+            "SUN-5 * * * *",
+            "0|30 9 * * *",
+            "0 9 * * *||0 17 * * *",
             "@daily" })
     public void rejectsInvalidExpressions(String expression) {
         assertFalse(CronExpressions.isValid(expression), expression);
@@ -190,6 +194,22 @@ public class CronExpressionsTest {
 
         assertEquals(ZonedDateTime.of(2026, 7, 19, 22, 0, 0, 0, MELBOURNE), next(expression, saturday));
         assertEquals(ZonedDateTime.of(2026, 7, 12, 22, 0, 0, 0, MELBOURNE), previous(expression, saturday));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "0 9 * * SUN-THU", "0 9 * * sun-thu", "0 9 * * SUN-4", "0 9 * * 0-4" })
+    public void sundayCanBeginARange(String expression) {
+        // from a Thursday midday, so Friday and Saturday are passed over
+        ZonedDateTime thursday = ZonedDateTime.of(2026, 7, 16, 12, 0, 0, 0, MELBOURNE);
+
+        assertEquals(ZonedDateTime.of(2026, 7, 19, 9, 0, 0, 0, MELBOURNE), next(expression, thursday));
+    }
+
+    @Test
+    public void sundayToSundayIsOneDay() {
+        ZonedDateTime sunday9am = ZonedDateTime.of(2026, 7, 19, 9, 0, 0, 0, MELBOURNE);
+
+        assertEquals(sunday9am.plusWeeks(1), next("0 9 * * SUN-SUN", sunday9am));
     }
 
     // named months and weekdays
