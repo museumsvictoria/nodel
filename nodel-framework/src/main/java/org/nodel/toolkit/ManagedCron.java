@@ -7,7 +7,6 @@ package org.nodel.toolkit;
  */
 
 import java.io.Closeable;
-import java.io.IOException;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZonedDateTime;
@@ -19,65 +18,31 @@ import org.nodel.cron.CronExpressions;
 import org.nodel.cron.CronExpressions.CompiledExpression;
 import org.nodel.threading.CallbackQueue;
 import org.nodel.threading.ThreadPool;
-import org.nodel.threading.TimerTask;
 import org.nodel.threading.Timers;
 
 /**
- * A managed CRON schedule (see CronExpressions for the expression rules), sharing the
- * pooled timer infrastructure — no dedicated thread per schedule.
+ * A managed CRON schedule (see CronExpressions for the expression rules): a one-shot
+ * ManagedTimer that is re-aimed at the next occurrence each time it fires.
  *
- * Each fire schedules the next occurrence. A fire that arrives late (e.g. after system
- * suspension or heavy load) still occurs once while the host remains running; occurrences
- * missed in the meantime are coalesced into it, never replayed. A schedule created after
- * a host or node restart looks forward only.
+ * A fire that arrives late (e.g. after system suspension or heavy load) still occurs once
+ * while the host remains running; occurrences missed in the meantime are coalesced into it,
+ * never replayed. A schedule created after a host or node restart looks forward only.
  */
 public class ManagedCron implements Closeable {
-
-    /**
-     * When a fire arrives earlier than this ahead of its target (e.g. wall-clock
-     * adjustment), the remainder is re-slept instead of firing.
-     */
-    private final static long EARLY_FIRE_TOLERANCE = 500;
 
     private Object _lock = new Object();
 
     private boolean _shutdown;
 
     /**
-     * The shared timer thread (must minimise time spent on this thread)
+     * Holds one delay at a time (never an interval)
      */
-    private Timers _timerThread;
-
-    /**
-     * A shared thread pool to use.
-     */
-    private ThreadPool _threadPool;
-
-    /**
-     * When unhandled exceptions occur
-     */
-    private H1<Exception> _exceptionHandler;
-
-    /**
-     * Callback queue
-     */
-    private CallbackQueue _callbackQueue;
+    private ManagedTimer _timer;
 
     /**
      * The registered callback (fixed for this schedule)
      */
     private H0 _callback;
-
-    /**
-     * Sets up the thread state.
-     */
-    private H0 _threadStateHandler;
-
-    /**
-     * Do not start on creation
-     * (carries flag only, not used within this class)
-     */
-    private boolean _stoppedAtFirst;
 
     /**
      * The expression, as provided.
@@ -95,35 +60,21 @@ public class ManagedCron implements Closeable {
     private ZoneId _zone;
 
     /**
-     * Holds the current timer task
-     */
-    private TimerTask _timerTask;
-
-    /**
      * Whether the schedule is running.
      */
     private boolean _started;
 
     /**
-     * The instant (millis) the pending task is aimed at (0 when none is pending).
+     * The occurrence being waited for or, while '_firing', the one in progress
+     * (null when the expression can never fire).
      */
-    private long _nextFireMillis;
+    private ZonedDateTime _target;
 
     /**
-     * Identifies the currently configured timer generation. Any lifecycle or
-     * configuration change invalidates work queued by an earlier generation.
+     * Whether the callback for '_target' is in progress. Cleared by any stop or
+     * reconfiguration, which then take precedence over the usual re-aim.
      */
-    private long _generation;
-
-    /**
-     * The generation currently admitted to the callback queue (0 when idle).
-     */
-    private long _activeGeneration;
-
-    /**
-     * The physical target of the callback currently in progress.
-     */
-    private long _activeTargetMillis;
+    private boolean _firing;
 
     /**
      * When the callback actually last fired (null if never).
@@ -134,13 +85,7 @@ public class ManagedCron implements Closeable {
      * (throws IllegalArgumentException on an invalid expression or timezone)
      */
     public ManagedCron(H0 callback, String expression, String timeZone, boolean stoppedAtFirst, H0 threadStateHandler, Timers timerThreads, ThreadPool threadPool, H1<Exception> exceptionHandler, CallbackQueue callbackQueue) {
-        _threadStateHandler = threadStateHandler;
-        _timerThread = timerThreads;
-        _threadPool = threadPool;
-        _exceptionHandler = exceptionHandler;
-        _callbackQueue = callbackQueue;
-
-        _stoppedAtFirst = stoppedAtFirst;
+        _timer = new ManagedTimer(this::handleTimer, stoppedAtFirst, threadStateHandler, timerThreads, threadPool, exceptionHandler, callbackQueue);
         _callback = callback;
 
         _cron = CronExpressions.parse(expression);
@@ -164,111 +109,60 @@ public class ManagedCron implements Closeable {
     }
 
     /**
-     * Invalidates queued work and clears the pending physical timer (lock must be held).
+     * The first occurrence after the one in progress and after now: coalesces any missed while
+     * delayed and never repeats '_target', even if the wall-clock steps back (lock must be held).
      */
-    private long invalidatePendingSchedule() {
-        if (_timerTask != null)
-            _timerTask.cancel();
-
-        _timerTask = null;
-        _nextFireMillis = 0;
-
-        return ++_generation;
+    private ZonedDateTime followingOccurrence() {
+        ZonedDateTime now = now();
+        return CronExpressions.nextOccurrence(_cron, now.isAfter(_target) ? now : _target);
     }
 
     /**
-     * Whether work from a generation can still be admitted or rearmed (lock must be held).
+     * Aims the timer at an occurrence (lock must be held).
      */
-    private boolean isCurrent(long generation) {
-        return !_shutdown && _started && _generation == generation;
-    }
+    private void aimAt(ZonedDateTime target) {
+        _firing = false;
+        _target = target;
 
-    /**
-     * Schedules the next occurrence strictly after 'from' (lock must be held).
-     */
-    private void scheduleNext(ZonedDateTime from) {
-        final long generation = invalidatePendingSchedule();
-
-        ZonedDateTime next = CronExpressions.nextOccurrence(_cron, from);
-        if (next == null)
+        if (target == null) {
             // can never fire (e.g. 'Feb 30'); remains started but dormant
+            _timer.stop();
             return;
+        }
 
-        final long target = next.toInstant().toEpochMilli();
-        _nextFireMillis = target;
+        _timer.setDelay(Math.max(1, target.toInstant().toEpochMilli() - currentTimeMillis()));
+        _timer.start();
+    }
 
-        final TimerTask timerTask = new TimerTask() {
+    /**
+     * (called within the callback queue)
+     */
+    private void handleTimer() {
+        synchronized (_lock) {
+            // may have been stopped while waiting on the queue
+            if (!_started || _target == null)
+                return;
 
-            TimerTask _self = this;
-
-            @Override
-            public void run() {
-                synchronized (_lock) {
-                    if (!isCurrent(generation) || _self.isCancelled())
-                        return;
-
-                    long now = currentTimeMillis();
-                    if (target - now > EARLY_FIRE_TOLERANCE) {
-                        // woke early (e.g. wall-clock adjusted backwards); sleep out the remainder
-                        _timerThread.schedule(_self, target - now);
-                        return;
-                    }
-                }
-
-                // callback can block so execute on a thread-pool
-                _threadPool.execute(new Runnable() {
-
-                    @Override
-                    public void run() {
-                        _callbackQueue.handle(new H0() {
-
-                            @Override
-                            public void handle() {
-                                synchronized (_lock) {
-                                    if (!isCurrent(generation) || _self.isCancelled())
-                                        return;
-
-                                    // This is the admission point. A stop, close or
-                                    // reconfiguration before it drops the stale callback;
-                                    // after it, the callback may finish but cannot rearm.
-                                    _timerTask = null;
-                                    _nextFireMillis = 0;
-                                    _activeGeneration = generation;
-                                    _activeTargetMillis = target;
-
-                                    long firedAt = currentTimeMillis();
-                                    _lastFired = CronExpressions.toDateTime(ZonedDateTime.ofInstant(Instant.ofEpochMilli(firedAt), _zone));
-                                }
-
-                                _threadStateHandler.handle();
-                                _callback.handle();
-                            }
-
-                        }, _exceptionHandler);
-
-                        synchronized (_lock) {
-                            if (_activeGeneration == generation) {
-                                _activeGeneration = 0;
-                                _activeTargetMillis = 0;
-                            }
-
-                            if (!isCurrent(generation) || _self.isCancelled())
-                                return;
-
-                            // next occurrence from the later of 'now' and the target just fired:
-                            // coalesces any occurrences missed while delayed and can never
-                            // re-fire the occurrence that just completed
-                            long basis = Math.max(currentTimeMillis(), target);
-                            scheduleNext(ZonedDateTime.ofInstant(Instant.ofEpochMilli(basis), _zone));
-                        }
-                    }
-
-                }); // (.execute)
+            ZonedDateTime now = now();
+            if (now.isBefore(_target)) {
+                // not due: the wall-clock stepped back, or the schedule was changed while waiting on the queue
+                aimAt(_target);
+                return;
             }
 
-        }; // (new TimerTask)
+            _firing = true;
+            _lastFired = CronExpressions.toDateTime(now);
+        }
 
-        _timerTask = _timerThread.schedule(timerTask, Math.max(1, target - currentTimeMillis()));
+        try {
+            _callback.handle();
+
+        } finally {
+            synchronized (_lock) {
+                if (_firing)
+                    aimAt(followingOccurrence());
+            }
+        }
     }
 
     /**
@@ -280,8 +174,7 @@ public class ManagedCron implements Closeable {
                 return;
 
             _started = true;
-
-            scheduleNext(now());
+            aimAt(CronExpressions.nextOccurrence(_cron, now()));
         }
     }
 
@@ -291,7 +184,8 @@ public class ManagedCron implements Closeable {
     public void stop() {
         synchronized (_lock) {
             _started = false;
-            invalidatePendingSchedule();
+            _firing = false;
+            _timer.stop();
         }
     }
 
@@ -307,9 +201,7 @@ public class ManagedCron implements Closeable {
             _expression = expression.trim();
 
             if (_started)
-                scheduleNext(now());
-            else
-                invalidatePendingSchedule();
+                aimAt(CronExpressions.nextOccurrence(_cron, now()));
         }
     }
 
@@ -330,9 +222,7 @@ public class ManagedCron implements Closeable {
             _zone = zone;
 
             if (_started)
-                scheduleNext(now());
-            else
-                invalidatePendingSchedule();
+                aimAt(CronExpressions.nextOccurrence(_cron, now()));
         }
     }
 
@@ -358,29 +248,13 @@ public class ManagedCron implements Closeable {
      * When this schedule will next fire (null when stopped or when it can never fire).
      */
     public DateTime getNextExecution() {
-        CompiledExpression cron;
-        ZoneId zone;
-        long basisMillis;
-
         synchronized (_lock) {
             if (!_started)
                 return null;
 
-            if (_nextFireMillis != 0)
-                return CronExpressions.toDateTime(ZonedDateTime.ofInstant(Instant.ofEpochMilli(_nextFireMillis), _zone));
-
-            if (_activeGeneration != _generation)
-                return null;
-
-            cron = _cron;
-            zone = _zone;
-            basisMillis = Math.max(currentTimeMillis(), _activeTargetMillis);
+            // (the timer isn't re-aimed until the callback completes)
+            return CronExpressions.toDateTime(_firing ? followingOccurrence() : _target);
         }
-
-        // No next physical timer is armed until the callback completes, preserving
-        // coalescing and non-overlap while still exposing the logical next occurrence.
-        ZonedDateTime basis = ZonedDateTime.ofInstant(Instant.ofEpochMilli(basisMillis), zone);
-        return CronExpressions.toDateTime(CronExpressions.nextOccurrence(cron, basis));
     }
 
     /**
@@ -413,7 +287,7 @@ public class ManagedCron implements Closeable {
      * Be stopped on creation
      */
     public boolean getStoppedAtFirst() {
-        return _stoppedAtFirst;
+        return _timer.getStoppedAtFirst();
     }
 
     public boolean isStarted() {
@@ -423,20 +297,14 @@ public class ManagedCron implements Closeable {
     }
 
     public boolean isStopped() {
-        synchronized (_lock) {
-            return !_started;
-        }
+        return !isStarted();
     }
 
     @Override
-    public void close() throws IOException {
+    public void close() {
         synchronized (_lock) {
-            if (_shutdown)
-                return;
-
             _shutdown = true;
-            _started = false;
-            invalidatePendingSchedule();
+            stop();
         }
     }
 

@@ -303,7 +303,8 @@ public class ManagedCronTest {
         assertEquals(0, _fires.get());
         assertNull(cron.getLastFired());
         assertEquals(replacement, cron.getNextExecution().getMillis());
-        assertEquals(2, _timers.scheduled.size());
+        assertFalse(_timers.last().task.isCancelled());
+        assertEquals(replacement - _nowMillis, _timers.last().delay);
     }
 
     // firing and rescheduling
